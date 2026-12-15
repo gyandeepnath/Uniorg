@@ -7967,6 +7967,50 @@ kbd {
   transition: color 0.14s ease;
 }
 .graph-scrubber-reset:hover { color: var(--uo-accent, #C8A24C); }
+
+/* ── Clash and crunch warnings (js/clashes.js) ─────────────────────────── */
+.headsup-section { margin-bottom: var(--sp-6); }
+.headsup-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.headsup-item {
+  display: flex; align-items: flex-start; gap: var(--sp-3);
+  width: 100%; text-align: left; cursor: pointer;
+  padding: var(--sp-3); border-radius: var(--r-sm);
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 3px solid var(--amber-light);
+  color: var(--text-2); font: inherit; font-size: 0.82rem; line-height: 1.45;
+  transition: background var(--ease), border-color var(--ease);
+}
+.headsup-item.clash { border-left-color: var(--red-light); }
+.headsup-item:hover, .headsup-item:focus-visible { background: var(--surface-2); }
+.headsup-tag {
+  flex: 0 0 auto; padding: 1px 7px; border-radius: var(--r-full);
+  font-family: var(--font-mono); font-size: 0.66rem; font-weight: 600;
+  background: var(--amber-dim); border: 1px solid var(--amber-border); color: var(--amber-light);
+}
+.headsup-item.clash .headsup-tag { background: var(--red-dim); border-color: var(--red-border); color: var(--red-light); }
+.headsup-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.headsup-more { font-size: 0.75rem; color: var(--muted); padding: 2px var(--sp-1, 4px); }
+.task-badge.clash-badge { background: var(--red-dim); border-color: var(--red-border); color: var(--red-light); }
+.week-day-flag {
+  display: inline-block; margin-top: 4px; padding: 0 6px; border-radius: var(--r-full);
+  font-family: var(--font-mono); font-size: 0.6rem; font-weight: 600; letter-spacing: 0.04em;
+  background: var(--amber-dim); border: 1px solid var(--amber-border); color: var(--amber-light);
+}
+.week-day-flag.clash { background: var(--red-dim); border-color: var(--red-border); color: var(--red-light); }
+.week-day-col.has-clash .week-day-header { border-bottom-color: var(--red-light); }
+.week-day-col.is-busy .week-day-header { border-bottom-color: var(--amber-light); }
+.week-task-chip.clashing { border-color: var(--red-border); background: var(--red-dim); }
+.detail-clash-label { color: var(--red-light); }
+.detail-link-list { display: flex; flex-direction: column; gap: 6px; }
+.detail-link-item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; cursor: pointer;
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text); font: inherit;
+  transition: background var(--ease), border-color var(--ease);
+}
+.detail-link-item:hover, .detail-link-item:focus-visible { background: var(--surface-3); border-color: var(--border-2); }
+.detail-link-title { font-size: 0.84rem; line-height: 1.35; overflow-wrap: anywhere; }
+.detail-link-meta { font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -9548,6 +9592,17 @@ kbd {
           </div>
         </div>
 
+        <!-- Heads-up: time clashes and busy days in the next two weeks (js/clashes.js) -->
+        <div id="headsup-section" class="headsup-section" style="display:none">
+          <div class="section-head">
+            <span class="section-title">
+              Heads-up
+              <span class="section-title-count" id="headsup-count">0</span>
+            </span>
+          </div>
+          <div class="headsup-list" id="headsup-list"></div>
+        </div>
+
         <!-- Overdue block -->
         <div id="overdue-section" style="display:none">
           <div class="section-head">
@@ -10160,6 +10215,13 @@ kbd {
 
         </div>
         <!-- end detail-fields -->
+
+        <!-- Time clashes (js/clashes.js) -->
+        <div id="detail-clash-section" style="display:none">
+          <div class="task-detail-divider"></div>
+          <div class="task-detail-field-label detail-clash-label" style="margin-bottom:var(--sp-2)">Clashes with</div>
+          <div class="detail-link-list" id="detail-clash-list"></div>
+        </div>
 
         <!-- Notes -->
         <div id="detail-notes-section" style="display:none">
@@ -10947,28 +11009,29 @@ kbd {
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 
-  <script src="js/config.js?v=6"></script>
-  <script src="js/profile.js?v=6"></script>
-  <script src="js/sync.js?v=6"></script>
-  <script src="js/api.js?v=6"></script>
-  <script src="js/auth.js?v=6"></script>
-  <script src="js/extractor.js?v=6"></script>
-  <script src="js/excel.js?v=6"></script>
-  <script src="js/changelog.js?v=6"></script>
-  <script src="js/manual-entry.js?v=6"></script>
-  <script src="js/me-ui.js?v=6"></script>
-  <script src="js/onboard.js?v=6"></script>
-  <script src="js/api-setup.js?v=6"></script>
-  <script src="js/dashboard.js?v=6"></script>
+  <script src="js/config.js?v=7"></script>
+  <script src="js/profile.js?v=7"></script>
+  <script src="js/sync.js?v=7"></script>
+  <script src="js/api.js?v=7"></script>
+  <script src="js/auth.js?v=7"></script>
+  <script src="js/extractor.js?v=7"></script>
+  <script src="js/excel.js?v=7"></script>
+  <script src="js/changelog.js?v=7"></script>
+  <script src="js/manual-entry.js?v=7"></script>
+  <script src="js/me-ui.js?v=7"></script>
+  <script src="js/onboard.js?v=7"></script>
+  <script src="js/api-setup.js?v=7"></script>
+  <script src="js/dashboard.js?v=7"></script>
 
   <!-- Graph & feature modules — after existing modules, before router -->
-  <script src="js/momentum.js?v=6"></script>
-  <script src="js/watchlist.js?v=6"></script>
-  <script src="js/briefing.js?v=6"></script>
-  <script src="js/graph-renderer.js?v=6"></script>
-  <script src="js/graph.js?v=6"></script>
+  <script src="js/momentum.js?v=7"></script>
+  <script src="js/clashes.js?v=7"></script>
+  <script src="js/watchlist.js?v=7"></script>
+  <script src="js/briefing.js?v=7"></script>
+  <script src="js/graph-renderer.js?v=7"></script>
+  <script src="js/graph.js?v=7"></script>
 
-  <script src="js/router.js?v=6"></script>
+  <script src="js/router.js?v=7"></script>
 
   <script>
   (function () {

@@ -511,6 +511,46 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  //  LOCAL DATES
+  //  Deadlines are calendar dates in the user's own time zone. toISOString()
+  //  gives the UTC date, which is a day off for part of every day in India
+  //  (before 5:30 AM) and shifts any local-midnight Date back one day.
+  //  Every "what date is it / what date is this" question goes through here.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  function _pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  const dates = {
+    /** YYYY-MM-DD of a Date (default now) in local time. */
+    iso(d) {
+      d = d || new Date();
+      return d.getFullYear() + '-' + _pad2(d.getMonth() + 1) + '-' + _pad2(d.getDate());
+    },
+    /** Today's local date as YYYY-MM-DD. */
+    today() { return dates.iso(new Date()); },
+    /** Local-midnight Date for a YYYY-MM-DD string (null if malformed). */
+    parse(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+      if (!m) return null;
+      return new Date(+m[1], +m[2] - 1, +m[3]);
+    },
+    /** YYYY-MM-DD shifted by n calendar days. */
+    addDays(iso, n) {
+      const d = dates.parse(iso);
+      if (!d) return iso;
+      d.setDate(d.getDate() + n);
+      return dates.iso(d);
+    },
+    /** YYYY-MM-DD of the Monday of the week containing iso. */
+    weekStart(iso) {
+      const d = dates.parse(iso) || new Date();
+      const day = d.getDay();
+      d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
+      return dates.iso(d);
+    },
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
   //  ASSEMBLE GLOBAL NAMESPACE
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -521,6 +561,7 @@
     profile:  profile,
     getSupabase: getSupabase,
     landing: landing,
+    dates:   dates,
 
     // Placeholders — filled in by subsequent scripts as they load.
     // Listed here so any script can safely check `typeof UniOrg.sync`

@@ -145,13 +145,11 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   function _today() {
-    return new Date().toISOString().slice(0, 10);
+    return UniOrg.dates.today();
   }
 
   function _addDays(isoDate, n) {
-    const d = new Date(isoDate);
-    d.setDate(d.getDate() + n);
-    return d.toISOString().slice(0, 10);
+    return UniOrg.dates.addDays(isoDate, n);
   }
 
   function _startOfWeek(date) {
@@ -289,6 +287,89 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  //  CLASH WARNINGS (UniOrg.clashes, js/clashes.js — optional module)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  function _clashesOn() { return !!(UniOrg.clashes && UniOrg.clashes.update); }
+
+  function _noteClashes(tasks) {
+    if (_clashesOn()) UniOrg.clashes.update(tasks);
+  }
+
+  function _clashBadge(task) {
+    if (!_clashesOn()) return '';
+    const list = UniOrg.clashes.forTask(task.id);
+    if (!list.length) return '';
+    const names = list.map(c => `"${c.task.title}" at ${UniOrg.clashes._timeLabel(c.task.deadline_time)}`).join('; ');
+    const label = list.length === 1 ? 'Clash' : `${list.length} clashes`;
+    return `<span class="task-badge clash-badge" title="${_esc('Clashes with ' + names)}">${label}</span>`;
+  }
+
+  function _renderDetailClashes(task) {
+    const section = _el('detail-clash-section');
+    const list    = _el('detail-clash-list');
+    if (!section || !list) return;
+    const clashes = _clashesOn() ? UniOrg.clashes.forTask(task.id) : [];
+    list.innerHTML = '';
+    if (!clashes.length) { section.style.display = 'none'; return; }
+    section.style.display = '';
+    clashes.forEach(c => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'detail-link-item';
+      const gap = c.minutes === 0 ? 'same time' : `${c.minutes} min apart`;
+      btn.innerHTML = `<span class="detail-link-title">${_esc(c.task.title || 'Untitled task')}</span>` +
+                      `<span class="detail-link-meta">${_esc(UniOrg.clashes._timeLabel(c.task.deadline_time))} · ${_esc(gap)}</span>`;
+      btn.addEventListener('click', () => _openTaskDetail(c.task.id));
+      list.appendChild(btn);
+    });
+  }
+
+  /** Open the week view on the week that contains iso. */
+  function _showWeekOf(iso) {
+    const thisMon = UniOrg.dates.parse(UniOrg.dates.weekStart(_today()));
+    const thatMon = UniOrg.dates.parse(UniOrg.dates.weekStart(iso));
+    if (!thisMon || !thatMon) return;
+    _weekOffset = Math.round((thatMon - thisMon) / (7 * 86400000));
+    _switchView('week');
+  }
+
+  const HEADSUP_DAYS = 14;
+  const HEADSUP_MAX  = 3;
+
+  function _renderHeadsUp() {
+    const section = _el('headsup-section');
+    const list    = _el('headsup-list');
+    if (!section || !list) return;
+    if (!_clashesOn()) { section.style.display = 'none'; return; }
+
+    const today  = _today();
+    const alerts = UniOrg.clashes.alerts(today, _addDays(today, HEADSUP_DAYS - 1));
+    list.innerHTML = '';
+    if (!alerts.length) { section.style.display = 'none'; return; }
+
+    section.style.display = '';
+    _text('headsup-count', alerts.length);
+    alerts.slice(0, HEADSUP_MAX).forEach(a => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'headsup-item ' + a.kind;
+      btn.innerHTML = `<span class="headsup-tag">${a.kind === 'clash' ? 'Clash' : 'Busy'}</span>` +
+                      `<span class="headsup-text">${_esc(UniOrg.clashes.describe(a))}</span>`;
+      btn.setAttribute('aria-label', (a.kind === 'clash' ? 'Time clash. ' : 'Busy day. ') + UniOrg.clashes.describe(a) + '. Open that week.');
+      btn.addEventListener('click', () => _showWeekOf(a.date));
+      list.appendChild(btn);
+    });
+    if (alerts.length > HEADSUP_MAX) {
+      const more = document.createElement('div');
+      more.className = 'headsup-more';
+      const n = alerts.length - HEADSUP_MAX;
+      more.textContent = `${n} more in the next two weeks. The week view marks them all.`;
+      list.appendChild(more);
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   //  TASK CARD RENDERER
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -322,6 +403,7 @@
     const confBadge  = (conf === 'medium' || conf === 'low')
       ? `<span class="task-badge conf-${_esc(conf)}">⚠ verify</span>`
       : '';
+    const clashBadge = _clashBadge(task);
 
     const dlLabel = task.deadline ? _deadlineLabel(task.deadline) : '';
     const dlHtml  = dlLabel
@@ -399,6 +481,7 @@
           ${typeBadge}
           ${invBadge}
           ${confBadge}
+          ${clashBadge}
         </div>
         ${subHtml}
         ${opts.showReviewActions ? actionsHtml : ''}
@@ -555,6 +638,9 @@
       const today  = _today();
       const soon   = _addDays(today, 7);
 
+      _noteClashes(tasks);
+      _renderHeadsUp();
+
       const overdue  = tasks.filter(t =>
         t.deadline && t.deadline < today &&
         t.status !== 'done' && t.status !== 'cancelled'
@@ -619,6 +705,7 @@
     try {
       const all    = await UniOrg.api.tasks.getAll({ includeArchived: false });
       let   tasks  = all;
+      _noteClashes(all);
 
       // Apply filters
       const { status, priority, type, source } = _allTasksFilters;
@@ -703,18 +790,26 @@
       for (let i = 0; i < 7; i++) {
         const d = new Date(weekStart);
         d.setDate(weekStart.getDate() + i);
-        dates.push(d.toISOString().slice(0, 10));
+        dates.push(UniOrg.dates.iso(d));
       }
 
       // Range label
-      const startD = new Date(dates[0]);
-      const endD   = new Date(dates[6]);
+      const startD = UniOrg.dates.parse(dates[0]);
+      const endD   = UniOrg.dates.parse(dates[6]);
       const rangeLabel = startD.getMonth() === endD.getMonth()
         ? `${startD.getDate()}–${endD.getDate()} ${MONTH_NAMES[startD.getMonth()]} ${startD.getFullYear()}`
         : `${startD.getDate()} ${MONTH_NAMES[startD.getMonth()]} – ${endD.getDate()} ${MONTH_NAMES[endD.getMonth()]} ${endD.getFullYear()}`;
-      _text('week-range-label', rangeLabel);
-
       const allTasks = await UniOrg.api.tasks.getAll();
+      _noteClashes(allTasks);
+
+      // Busy-week note beside the range
+      const wk = _clashesOn() ? UniOrg.clashes.week(dates[0]) : null;
+      let weekNote = '';
+      if (wk && wk.busy && dates[6] >= today) {
+        weekNote = ` · Busy week: ${wk.count} open task${wk.count === 1 ? '' : 's'}` +
+                   (wk.high ? `, ${wk.high} high priority` : '');
+      }
+      _text('week-range-label', rangeLabel + weekNote);
 
       // Map tasks to dates
       const byDate = {};
@@ -740,16 +835,27 @@
         col.className = 'week-day-col' + (isToday ? ' today' : '');
 
         const dObj   = new Date(d + 'T00:00:00');
+        const info   = _clashesOn() ? UniOrg.clashes.day(d) : null;
+        let flag = '';
+        if (info && info.clashes.length) {
+          flag = `<div class="week-day-flag clash" title="${_esc(info.clashes.map(p => UniOrg.clashes.describe(Object.assign({ kind: 'clash' }, p))).join('\n'))}">Clash</div>`;
+          col.classList.add('has-clash');
+        } else if (info && info.busy) {
+          flag = `<div class="week-day-flag busy" title="${_esc(UniOrg.clashes.describe({ kind: 'busy', date: d, count: info.count, high: info.high }))}">Busy</div>`;
+          col.classList.add('is-busy');
+        }
         col.innerHTML = `
           <div class="week-day-header">
             <div class="week-day-name">${WEEK_DAYS[i]}</div>
             <div class="week-day-date">${dObj.getDate()}</div>
+            ${flag}
           </div>
         `;
 
         dayTasks.forEach(t => {
           const chip = document.createElement('div');
-          chip.className = `week-task-chip priority-${t.priority || 'medium'}`;
+          const clashing = _clashesOn() && UniOrg.clashes.forTask(t.id).length > 0;
+          chip.className = `week-task-chip priority-${t.priority || 'medium'}` + (clashing ? ' clashing' : '');
           chip.title     = t.title;
           chip.textContent = t.title;
           chip.addEventListener('click', () => _openTaskDetail(t.id));
@@ -1361,6 +1467,9 @@
     } else {
       if (dlRow) dlRow.style.display = 'none';
     }
+
+    // Time clashes with other open tasks
+    _renderDetailClashes(task);
 
     // Venue
     const venueRow = _el('detail-venue-row');

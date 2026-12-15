@@ -238,7 +238,7 @@
         // Date type — format as YYYY-MM-DD
         try {
           const d = new Date(cell.v);
-          return d.toISOString().slice(0, 10);
+          return UniOrg.dates.iso(d);
         } catch (_) {
           return String(cell.v).trim();
         }

@@ -676,7 +676,7 @@
     if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
     try {
-      const today     = new Date().toISOString().slice(0, 10);
+      const today     = _today();
       const monthStart = today.slice(0, 7) + '-01';
 
       if (!_allInstitutions.length) {
@@ -1135,7 +1135,9 @@
   }
 
   function _today() {
-    return new Date().toISOString().slice(0, 10);
+    // Local calendar date; toISOString() gives the UTC date, a day off in IST before 5:30 AM.
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
   // ══════════════════════════════════════════════════════════════════════════

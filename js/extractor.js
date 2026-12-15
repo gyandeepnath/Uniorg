@@ -855,7 +855,7 @@ If no relevant tasks are found, return an empty array: []`;
     // Try native Date parsing
     try {
       const d = new Date(str);
-      if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+      if (!isNaN(d.getTime())) return UniOrg.dates.iso(d);
     } catch (_) {}
 
     return null;

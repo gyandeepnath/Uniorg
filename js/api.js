@@ -326,7 +326,7 @@
      * @returns {Array}
      */
     async getDueToday() {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = UniOrg.dates.today();
       return this.getDueBy(today);
     },
 
@@ -335,7 +335,7 @@
      * @returns {Array}
      */
     async getOverdue() {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = UniOrg.dates.today();
       const all   = await this.getAll();
       return all.filter(
         t => t.deadline && t.deadline < today && t.status !== 'done' && t.status !== 'cancelled'
@@ -351,8 +351,8 @@
       const now    = weekStart || _startOfWeek(new Date());
       const end    = new Date(now);
       end.setDate(end.getDate() + 6);
-      const startStr = now.toISOString().slice(0, 10);
-      const endStr   = end.toISOString().slice(0, 10);
+      const startStr = UniOrg.dates.iso(now);
+      const endStr   = UniOrg.dates.iso(end);
       const all      = await this.getAll();
       return all.filter(t => t.deadline && t.deadline >= startStr && t.deadline <= endStr);
     },
@@ -882,11 +882,11 @@
         const all      = await tasks.getAll();
         const overdue  = all.filter(t =>
           t.deadline &&
-          t.deadline < new Date().toISOString().slice(0, 10) &&
+          t.deadline < UniOrg.dates.today() &&
           t.status !== 'done' &&
           t.status !== 'cancelled'
         );
-        const today    = new Date().toISOString().slice(0, 10);
+        const today    = UniOrg.dates.today();
         const dueToday = all.filter(t => t.deadline === today && t.status !== 'done');
         const done     = all.filter(t => t.status === 'done');
         const pending  = all.filter(t => t.status === 'pending');

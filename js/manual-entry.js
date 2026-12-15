@@ -97,8 +97,8 @@
   function _buildParsePrompt() {
     const p    = UniOrg.profile.get();
     const name = p.fullName || p.email || 'the faculty member';
-    const today = new Date().toISOString().slice(0, 10);
-    const tomorrow = new Date(Date.now()+86400000).toISOString().slice(0, 10);
+    const today = UniOrg.dates.today();
+    const tomorrow = UniOrg.dates.addDays(today, 1);
 
     const title      = p.title      ? `${p.title} ` : '';
     const dept       = p.department || 'their department';
@@ -615,6 +615,10 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
 
   function _scheduleConflictCheck(newTask) {
     if (!UNIORG_CONFIG.features || !UNIORG_CONFIG.features.aiLoop) return;
+    // js/clashes.js checks time clashes and busy days on every save, by rule,
+    // with no API call. The AI check looked for the same two things, so with
+    // clashes.js loaded it would only repeat the warning (and spend a call).
+    if (UniOrg.clashes && UniOrg.clashes.analyse) return;
     clearTimeout(_conflictDebounce);
     _conflictDebounce = setTimeout(() => _runConflictCheck(newTask), DEBOUNCE_MS);
   }

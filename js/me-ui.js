@@ -83,7 +83,7 @@
   function _buildParsePrompt() {
     const p      = UniOrg.profile.get();
     const name   = p.fullName || 'the faculty member';
-    const today  = new Date().toISOString().slice(0, 10);
+    const today  = UniOrg.dates.today();
     const title  = p.title ? `${p.title} ` : '';
     const dept   = p.department || 'their department';
     const prog   = p.programme  || 'their programme';
