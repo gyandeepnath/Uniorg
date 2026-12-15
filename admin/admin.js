@@ -225,6 +225,106 @@
     // Focus username field
     const unInput = _el('admin-username');
     if (unInput) setTimeout(() => unInput.focus(), 80);
+
+    _checkFirstSetup();
+  }
+
+  // ── First-time admin password ──────────────────────────────────────────────
+  // While no admin has a working password, the UniOrg account listed in
+  // admin_setup_allow can set one here. The check and the write both happen in
+  // the database (admin_setup_status / admin_setup_password), so this form
+  // only appears for that account and stops working once a password is set.
+
+  async function _checkFirstSetup() {
+    const form = _el('admin-setup-form');
+    const sb   = _getSupabase();
+    if (!form || !sb || !sb.auth) return;
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      if (!sess || !sess.session) return;            // not signed in to UniOrg
+      const { data, error } = await sb.rpc('admin_setup_status');
+      if (error || !data || !data.open) return;
+      _el('admin-setup-username').value = data.username || '';
+      _hide('admin-login-form');
+      form.classList.remove('hidden');
+      form.addEventListener('submit', _handleFirstSetup);
+      ['admin-setup-username', 'admin-setup-password', 'admin-setup-confirm'].forEach(id => {
+        const el = _el(id);
+        if (el) el.addEventListener('input', () => {
+          el.classList.remove('error');
+          const errEl = _el(`${id}-err`);
+          if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+          _hide('admin-login-error');
+        });
+      });
+      const pw = _el('admin-setup-password');
+      if (pw) setTimeout(() => pw.focus(), 80);
+    } catch (err) {
+      console.warn('[Admin] First-time setup check failed:', err);
+    }
+  }
+
+  async function _handleFirstSetup(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const username = _val('admin-setup-username').toLowerCase();
+    const password = (_el('admin-setup-password') || {}).value || '';
+    const confirm  = (_el('admin-setup-confirm')  || {}).value || '';
+
+    let valid = true;
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
+      _showFieldErr('admin-setup-username', 'admin-setup-username-err',
+        'Use 3 to 40 letters, numbers, dots, dashes or underscores.');
+      valid = false;
+    }
+    if (password.length < 12) {
+      _showFieldErr('admin-setup-password', 'admin-setup-password-err',
+        'Use at least 12 characters.');
+      valid = false;
+    } else if (password !== confirm) {
+      _showFieldErr('admin-setup-confirm', 'admin-setup-confirm-err',
+        "The two passwords don't match.");
+      valid = false;
+    }
+    if (!valid) return;
+
+    _setLoading('admin-setup-submit', true, 'Setting password…');
+    _hide('admin-login-error');
+    try {
+      const sb = _getSupabase();
+      const { error } = await sb.rpc('admin_setup_password', {
+        p_username: username,
+        p_password: password,
+      });
+      if (error) {
+        _showLoginError(/already set/i.test(error.message || '')
+          ? 'An admin password is already set. Sign in below instead.'
+          : (error.message || 'Could not set the password. Please try again.'));
+        if (/already set|not open/i.test(error.message || '')) {
+          _hide('admin-setup-form');
+          _show('admin-login-form');
+        }
+        return;
+      }
+      // Password set: sign straight in with it.
+      const { data, error: loginErr } = await sb.rpc('admin_login', {
+        p_username: username,
+        p_password: password,
+      });
+      if (loginErr || !data || !data.token) {
+        _showLoginError('Password set. Please sign in with it below.');
+        _hide('admin-setup-form');
+        _show('admin-login-form');
+        const u = _el('admin-username'); if (u) u.value = username;
+        return;
+      }
+      _saveSession({ id: data.id, username: data.username, addedBy: data.added_by, token: data.token });
+      window.location.href = 'dashboard.html';
+    } catch (err) {
+      console.error('[Admin] First-time setup error:', err);
+      _showLoginError('Could not connect to the server. Please check your connection and try again.');
+    } finally {
+      _setLoading('admin-setup-submit', false);
+    }
   }
 
   async function _handleLogin(e) {

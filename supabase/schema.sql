@@ -1427,6 +1427,78 @@ end
 $$;
 
 -- ============================================================================
+-- 6b. FIRST-TIME ADMIN PASSWORD (from the admin page, no SQL needed)
+-- Open only while no admin has a working password, and only to UniOrg
+-- accounts listed in admin_setup_allow. Setting the password closes it.
+-- To open it for your own account, run once in the SQL Editor:
+--   insert into public.admin_setup_allow (user_id)
+--   select id from auth.users where email = 'you@example.com';
+-- ============================================================================
+
+create table if not exists public.admin_setup_allow (
+  user_id    uuid        primary key references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.admin_setup_allow enable row level security;   -- no rules: functions only
+revoke all on public.admin_setup_allow from anon, authenticated;
+
+create or replace function public.admin_setup_status()
+returns jsonb
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  v_open boolean;
+begin
+  v_open := auth.uid() is not null
+        and exists (select 1 from admin_setup_allow where user_id = auth.uid())
+        and not exists (select 1 from super_admins where password_hash like '$2%');
+  return jsonb_build_object(
+    'open', v_open,
+    'username', case when v_open then
+      (select username from super_admins order by created_at asc limit 1) end
+  );
+end;
+$$;
+
+create or replace function public.admin_setup_password(p_username text, p_password text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, extensions
+as $$
+declare
+  v_user text := lower(trim(coalesce(p_username, '')));
+  v_id   uuid;
+begin
+  if auth.uid() is null
+     or not exists (select 1 from admin_setup_allow where user_id = auth.uid()) then
+    raise exception 'First-time admin setup is not open for this account.' using errcode = '42501';
+  end if;
+  lock table super_admins in share row exclusive mode;
+  if exists (select 1 from super_admins where password_hash like '$2%') then
+    raise exception 'An admin password is already set. Sign in instead.' using errcode = '42501';
+  end if;
+  if v_user !~ '^[a-z0-9._-]{3,40}$' then
+    raise exception 'Usernames use 3 to 40 letters, numbers, dots, dashes or underscores.';
+  end if;
+  if length(coalesce(p_password, '')) < 12 then
+    raise exception 'Password must be at least 12 characters.';
+  end if;
+  insert into super_admins (username, password_hash, added_by)
+  values (v_user, crypt(p_password, gen_salt('bf', 10)), 'first-setup')
+  on conflict (username) do update set password_hash = excluded.password_hash
+  returning id into v_id;
+  delete from admin_setup_allow;
+  delete from admin_login_failures where lower(username) = v_user;
+  perform public.uniorg_admin_log(v_id, 'first_setup_password', 'super_admin', v_id::text, null);
+  return jsonb_build_object('username', v_user);
+end;
+$$;
+
+revoke all on function public.admin_setup_status()                  from public, anon;
+revoke all on function public.admin_setup_password(text, text)      from public, anon;
+grant execute on function public.admin_setup_status()               to authenticated;
+grant execute on function public.admin_setup_password(text, text)   to authenticated;
+
+-- ============================================================================
 -- 7. LIVE UPDATES
 -- The app listens for task changes. Supabase only sends changes for tables
 -- in its realtime publication, and schema.sql never added any.

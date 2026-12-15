@@ -46,6 +46,43 @@
       <!-- Error banner -->
       <div class="admin-login-error hidden" id="admin-login-error" role="alert" aria-live="polite"></div>
 
+      <!-- First-time password setup (shown only while it is open to this UniOrg account) -->
+      <form id="admin-setup-form" class="hidden" novalidate>
+        <div class="admin-login-sub" style="margin-bottom: 16px;">
+          <strong>Set your admin password.</strong><br>
+          No admin password is set yet, and you're signed in to UniOrg with the
+          account allowed to set it. This works once.
+        </div>
+
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="admin-setup-username">Admin Username</label>
+          <input class="admin-field" type="text" id="admin-setup-username" name="username"
+            autocomplete="username" autocapitalize="none" spellcheck="false"
+            aria-describedby="admin-setup-username-err" />
+          <div class="admin-field-error-msg hidden" id="admin-setup-username-err"></div>
+        </div>
+
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="admin-setup-password">New Password</label>
+          <input class="admin-field" type="password" id="admin-setup-password" name="new-password"
+            autocomplete="new-password" placeholder="At least 12 characters"
+            aria-describedby="admin-setup-password-err" />
+          <div class="admin-field-error-msg hidden" id="admin-setup-password-err"></div>
+        </div>
+
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="admin-setup-confirm">Type It Again</label>
+          <input class="admin-field" type="password" id="admin-setup-confirm" name="confirm-password"
+            autocomplete="new-password"
+            aria-describedby="admin-setup-confirm-err" />
+          <div class="admin-field-error-msg hidden" id="admin-setup-confirm-err"></div>
+        </div>
+
+        <button class="btn-primary btn-full" type="submit" id="admin-setup-submit" style="margin-top: 8px;">
+          Set Password and Sign In
+        </button>
+      </form>
+
       <!-- Login form -->
       <form id="admin-login-form" novalidate>
 
@@ -111,7 +148,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
   <!-- Admin JS -->
-  <script src="admin.js?v=6"></script>
+  <script src="admin.js?v=7"></script>
 
 </body>
 </html>
