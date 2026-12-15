@@ -172,6 +172,17 @@
     return `${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
   }
 
+  /** Today / Tomorrow / "Fri 19 Dec" (year only when it isn't this year). */
+  function _shortDate(iso) {
+    const d = UniOrg.dates.parse(iso);
+    if (!d) return iso || '';
+    const td = _today();
+    if (iso === td) return 'Today';
+    if (iso === _addDays(td, 1)) return 'Tomorrow';
+    const short = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()].slice(0, 3);
+    return d.getFullYear() === UniOrg.dates.parse(td).getFullYear() ? short : short + ' ' + d.getFullYear();
+  }
+
   function _deadlineLabel(iso) {
     if (!iso) return '';
     const today  = _today();
@@ -324,6 +335,37 @@
       btn.addEventListener('click', () => _openTaskDetail(c.task.id));
       list.appendChild(btn);
     });
+  }
+
+  async function _renderDetailRelated(task) {
+    const section = _el('detail-related-section');
+    const list    = _el('detail-related-list');
+    if (!section || !list) return;
+    section.style.display = 'none';
+    list.innerHTML = '';
+    if (!UniOrg.related || !UniOrg.related.find) return;
+
+    let all = [];
+    try { all = await UniOrg.api.tasks.getAll(); } catch (_) { return; }
+    if (_currentTaskId !== task.id) return; // panel moved on while loading
+
+    const clashIds = _clashesOn() ? UniOrg.clashes.forTask(task.id).map(c => c.task.id) : [];
+    const items = UniOrg.related.find(task, all, { exclude: clashIds });
+    if (!items.length) return;
+
+    items.forEach(({ task: t, reason }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'detail-link-item';
+      const when = t.deadline
+        ? _shortDate(String(t.deadline).slice(0, 10)) + (t.deadline_time ? ' ' + String(t.deadline_time).slice(0, 5) : '')
+        : 'No date';
+      btn.innerHTML = `<span class="detail-link-title">${_esc(t.title || 'Untitled task')}</span>` +
+                      `<span class="detail-link-meta">${_esc(UniOrg.related.reasonLabel(reason))} · ${_esc(when)}</span>`;
+      btn.addEventListener('click', () => _openTaskDetail(t.id));
+      list.appendChild(btn);
+    });
+    section.style.display = '';
   }
 
   /** Open the week view on the week that contains iso. */
@@ -1431,6 +1473,9 @@
     const task = UniOrg.api.tasks.getOne(taskId);
     if (!task) return;
     _currentTaskId = taskId;
+    // Opening one task from another's clash or related list starts at the top.
+    const detailBody = _el('task-detail-body');
+    if (detailBody) detailBody.scrollTop = 0;
 
     // Type + involvement badges
     const typeBadge = _el('detail-type-badge');
@@ -1469,8 +1514,9 @@
       if (dlRow) dlRow.style.display = 'none';
     }
 
-    // Time clashes with other open tasks
+    // Time clashes with other open tasks, then related tasks
     _renderDetailClashes(task);
+    _renderDetailRelated(task);
 
     // Venue
     const venueRow = _el('detail-venue-row');
