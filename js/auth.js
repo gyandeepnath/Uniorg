@@ -680,41 +680,108 @@
   //  Both redirect back to this app via the Site URL set in Auth → Settings.
   // ══════════════════════════════════════════════════════════════════════════
 
+  // Which sign-in providers are switched on, read from Supabase's public
+  // auth settings: { google: bool, azure: bool }, or null while unknown.
+  // A provider that is off would send the browser to a raw error page, so
+  // its button is hidden until it is switched on.
+  let _ssoProviders = null;
+  let _ssoLoading   = null;
+
+  function _loadSSOProviders() {
+    if (_ssoLoading) return _ssoLoading;
+    _ssoLoading = (async () => {
+      const cfg = (typeof UNIORG_CONFIG !== 'undefined') ? UNIORG_CONFIG : null;
+      if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey || typeof fetch !== 'function') return null;
+      try {
+        const res = await fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/auth/v1/settings', {
+          headers: { apikey: cfg.supabaseKey },
+        });
+        if (!res.ok) return null;
+        const body = await res.json();
+        const ext  = body && body.external;
+        if (!ext || typeof ext !== 'object') return null;
+        _ssoProviders = { google: ext.google === true, azure: ext.azure === true };
+        _applySSOVisibility();
+        return _ssoProviders;
+      } catch (err) {
+        console.warn('[UniOrg.auth] Could not read sign-in settings:', err);
+        return null;
+      } finally {
+        // Let a later visit try again if this read failed.
+        if (!_ssoProviders) _ssoLoading = null;
+      }
+    })();
+    return _ssoLoading;
+  }
+
+  function _applySSOVisibility() {
+    if (!_ssoProviders) return;
+    const g   = _el('sso-google');
+    const m   = _el('sso-microsoft');
+    const row = g ? g.closest('.auth-sso-row') : (m ? m.closest('.auth-sso-row') : null);
+    const div = row ? row.previousElementSibling : null;
+    if (g) g.hidden = !_ssoProviders.google;
+    if (m) m.hidden = !_ssoProviders.azure;
+    const shown = (_ssoProviders.google ? 1 : 0) + (_ssoProviders.azure ? 1 : 0);
+    if (row) {
+      row.hidden = shown === 0;
+      row.classList.toggle('is-single', shown === 1);
+    }
+    if (div && div.classList.contains('auth-divider')) div.hidden = shown === 0;
+  }
+
   async function _handleSSO(provider) {
     const providerKey = provider === 'Google' ? 'google' : 'azure';
+    const btnId = provider === 'Google' ? 'sso-google' : 'sso-microsoft';
+    const btn   = _el(btnId);
+    const offMsg = `${provider} sign-in isn't switched on for UniOrg yet. Please sign in with your email and password.`;
+
+    const restore = () => {
+      if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.orig || btn.innerHTML; }
+    };
 
     try {
       const sb = _getSupabase();
       if (!sb) throw new Error('Not connected');
 
-      // Show brief loading state on the clicked button
-      const btnId = provider === 'Google' ? 'sso-google' : 'sso-microsoft';
-      const btn   = _el(btnId);
       if (btn) {
         btn.disabled     = true;
         btn.dataset.orig = btn.innerHTML;
         btn.textContent  = `Opening ${provider}…`;
       }
 
-      const { error } = await sb.auth.signInWithOAuth({
+      // Check first: a provider that is off would leave the person on a
+      // bare error page from the sign-in server.
+      const providers = _ssoProviders || await _loadSSOProviders();
+      if (providers && !providers[providerKey]) {
+        restore();
+        _showBanner('login-error', offMsg);
+        return;
+      }
+
+      const { data, error } = await sb.auth.signInWithOAuth({
         provider: providerKey,
         options: {
           redirectTo: _appUrl(),
           scopes: provider === 'Google' ? 'email profile' : 'email profile openid',
+          skipBrowserRedirect: true,
         },
       });
 
-      if (error) {
-        if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.orig || btn.textContent; }
-        const msg = error.message && error.message.includes('not enabled')
-          ? `${provider} sign-in is not configured. Enable it in Supabase Auth → Providers.`
-          : `${provider} sign-in failed: ${error.message}`;
+      if (error || !data || !data.url) {
+        restore();
+        const msg = error && error.message && error.message.includes('not enabled')
+          ? offMsg
+          : `${provider} sign-in failed${error && error.message ? ': ' + error.message : ''}. Please try again or use email instead.`;
         _showBanner('login-error', msg);
+        return;
       }
-      // On success the browser navigates away — no further client code needed
+
+      window.location.assign(data.url);
 
     } catch (err) {
       console.error('[UniOrg.auth] SSO error:', err);
+      restore();
       _showBanner('login-error', `${provider} sign-in unavailable. Please use email instead.`);
     }
   }
@@ -980,6 +1047,7 @@
     _initPasswordToggles();
     _bindEvents();
     _loadKnownDomains();
+    _loadSSOProviders();
 
     // Mark the container so router.js won't double-bind
     const container = document.getElementById('page-auth');

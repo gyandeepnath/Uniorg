@@ -1315,6 +1315,7 @@
 
   function _loadSettingsView() {
     const p = UniOrg.profile.get();
+    _loadInboxSettings();
 
     _text('s-fullname', p.fullName || '—');
     _text('s-email',    p.email    || '—');
@@ -1926,33 +1927,50 @@
 
   async function _handleFiles(fileList) {
     if (!fileList || fileList.length === 0) return;
+    // Copy first: the file input's own list empties when the input is reset
+    // straight after this call, which used to drop every file after the first.
+    const files = Array.from(fileList);
 
-    // We process one at a time; queue rest if multiple
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
+    // One at a time. Each file's review window (visibility, revisions) is
+    // closed before the next file starts, so no file's choices are lost.
+    for (const file of files) {
+      await _waitForModalsClosed();
       await _processFile(file);
     }
+  }
+
+  /** Resolves once no extraction overlay or review window is open. */
+  function _waitForModalsClosed() {
+    if (!_anyModalOpen()) return Promise.resolve();
+    return new Promise(resolve => {
+      const t = setInterval(() => {
+        if (!_anyModalOpen()) { clearInterval(t); resolve(); }
+      }, 250);
+    });
   }
 
   async function _processFile(file) {
     if (!UniOrg.extractor) {
       if (UniOrg.toast) UniOrg.toast('Extraction engine not loaded yet. Try again in a moment.', 'error');
-      return;
+      return { ok: false, error: 'Extraction engine not loaded yet.' };
     }
     if (!UniOrg.extractor.isSupported(file)) {
       if (UniOrg.toast) UniOrg.toast(`File type not supported: ${file.name}. Use PDF, Excel, CSV, JPG, PNG, or DOCX.`, 'error');
-      return;
+      return { ok: false, error: `File type not supported: ${file.name}` };
     }
 
     _showExtractionOverlay(file.name);
 
     try {
-      await UniOrg.extractor.extract(file);
-      // Results arrive via extraction:done event
+      // Results also arrive via the extraction:done event, which opens review.
+      const res = await UniOrg.extractor.extract(file);
+      _hideExtractionOverlay();   // finished either way; never leave the progress screen up
+      return res;
     } catch (err) {
       _hideExtractionOverlay();
       const msg = err && err.message ? err.message : 'Extraction failed. Please try again.';
       if (UniOrg.toast) UniOrg.toast(msg, 'error');
+      return { ok: false, error: msg };
     }
   }
 
@@ -2050,6 +2068,256 @@
     const btn = box.querySelector('.upload-install-btn');
     if (btn) btn.hidden = !(isAndroid && !installed && canPrompt);
     box.hidden = false;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  //  CIRCULARS THAT ARRIVED BY EMAIL (js/inbox.js)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  const INBOX_POLL_MS = 5 * 60 * 1000;
+  let _inboxItems     = [];
+  let _inboxHiddenIds = new Set();   // "Not now" hides these until a new mail arrives
+  let _inboxBusy      = false;
+  let _inboxTimer     = null;
+
+  function _inboxReady() {
+    return !!(UniOrg.inbox && UniOrg.inbox.domain && UniOrg.inbox.domain());
+  }
+
+  async function _refreshInbox() {
+    if (!_inboxReady()) { _inboxItems = []; _renderInboxBanner(); return; }
+    if (_inboxBusy) return;
+    try {
+      _inboxItems = await UniOrg.inbox.pending();
+    } catch (err) {
+      console.warn('[Dashboard] inbox check failed:', err);
+      return;
+    }
+    _renderInboxBanner();
+  }
+
+  function _inboxLabel(it) {
+    const subject = (it.subject || '').trim() || 'A mail with no subject';
+    const from    = (it.from_name || it.from_address || '').trim();
+    return from ? `${subject} · ${from}` : subject;
+  }
+
+  function _renderInboxBanner() {
+    const box = _el('inbox-banner');
+    if (!box) return;
+    const shown = _inboxReady() ? _inboxItems.filter(it => !_inboxHiddenIds.has(it.id)) : [];
+    if (!shown.length) { box.hidden = true; return; }
+
+    const n = shown.length;
+    _text('inbox-banner-title', n === 1 ? '1 circular arrived by email' : `${n} circulars arrived by email`);
+    const list = _el('inbox-banner-list');
+    if (list) {
+      list.innerHTML = '';
+      shown.slice(0, 3).forEach(it => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.className = 'inbox-item-text';
+        span.textContent = _inboxLabel(it);
+        li.appendChild(span);
+        if (!_inboxBusy) {
+          const rm = document.createElement('button');
+          rm.type = 'button';
+          rm.className = 'inbox-item-remove';
+          rm.textContent = 'Remove';
+          rm.setAttribute('aria-label', `Remove ${_inboxLabel(it)} without reading it`);
+          rm.addEventListener('click', () => _discardInboxItem(it));
+          li.appendChild(rm);
+        }
+        list.appendChild(li);
+      });
+      if (n > 3) {
+        const li = document.createElement('li');
+        li.textContent = `and ${n - 3} more`;
+        list.appendChild(li);
+      }
+    }
+    const read = _el('inbox-read-btn');
+    if (read) { read.disabled = _inboxBusy; read.textContent = _inboxBusy ? 'Reading\u2026' : 'Read them'; }
+    const later = _el('inbox-later-btn');
+    if (later) later.hidden = _inboxBusy;
+    box.hidden = false;
+  }
+
+  async function _discardInboxItem(it) {
+    try {
+      await UniOrg.inbox.discard(it);
+      _inboxItems = _inboxItems.filter(x => x.id !== it.id);
+      _renderInboxBanner();
+    } catch (err) {
+      if (UniOrg.toast) UniOrg.toast('Could not remove that mail. Please try again.', 'error');
+    }
+  }
+
+  function _isDuplicateResult(res) {
+    return !!(res && !res.ok && /already uploaded/i.test(res.error || ''));
+  }
+
+  /** Reads every waiting mail, one at a time, like an upload of its files. */
+  async function _readInbox() {
+    if (_inboxBusy || !_inboxReady()) return;
+    let items;
+    try { items = await UniOrg.inbox.pending(); } catch (_) { items = _inboxItems; }
+    if (!items.length) { _inboxItems = []; _renderInboxBanner(); return; }
+
+    _inboxBusy  = true;
+    _inboxHiddenIds.clear();
+    _inboxItems = items;
+    _renderInboxBanner();
+    _switchView('upload');
+
+    let read = 0, failed = 0;
+    for (const it of items) {
+      try {
+        await UniOrg.inbox.mark(it, 'processing');
+        const files = await UniOrg.inbox.filesFor(it);
+        if (!files.length) {
+          await UniOrg.inbox.mark(it, 'skipped', { error: 'The mail had no files or text UniOrg could read.' });
+          continue;
+        }
+        const docIds = [];
+        let problem = null;
+        for (const f of files) {
+          await _waitForModalsClosed();
+          const res = await _processFile(f);
+          if (res && res.ok) { if (res.docId) docIds.push(res.docId); }
+          else if (!_isDuplicateResult(res)) problem = problem || (res && res.error) || 'Could not read this mail.';
+        }
+        if (problem) {
+          failed++;
+          await UniOrg.inbox.mark(it, 'failed', { error: String(problem).slice(0, 500), document_ids: docIds });
+        } else {
+          read++;
+          await UniOrg.inbox.mark(it, 'done', { document_ids: docIds });
+        }
+      } catch (err) {
+        failed++;
+        try { await UniOrg.inbox.mark(it, 'failed', { error: String((err && err.message) || err).slice(0, 500) }); } catch (_) {}
+      } finally {
+        _inboxItems = _inboxItems.filter(x => x.id !== it.id);
+        _renderInboxBanner();
+      }
+    }
+
+    _inboxBusy = false;
+    await _refreshInbox();
+    if (failed && UniOrg.toast) {
+      UniOrg.toast(failed === 1
+        ? 'One mail couldn\u2019t be read. Open it in your mail and upload the circular here instead.'
+        : `${failed} mails couldn\u2019t be read. Open them in your mail and upload the circulars here instead.`, 'error', 7000);
+    } else if (read && UniOrg.toast && !_anyModalOpen()) {
+      UniOrg.toast(read === 1 ? 'Read the mail.' : `Read ${read} mails.`, 'success', 3000);
+    }
+    if (_currentView === 'upload') _loadUploadView();
+  }
+
+  function _startInboxWatch() {
+    const read  = _el('inbox-read-btn');
+    const later = _el('inbox-later-btn');
+    if (read)  read.addEventListener('click', _readInbox);
+    if (later) later.addEventListener('click', () => {
+      _inboxItems.forEach(it => _inboxHiddenIds.add(it.id));
+      const box = _el('inbox-banner');
+      if (box) box.hidden = true;
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') _refreshInbox();
+    });
+    window.addEventListener('online', _refreshInbox);
+    if (_inboxTimer) clearInterval(_inboxTimer);
+    _inboxTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') _refreshInbox();
+    }, INBOX_POLL_MS);
+    _refreshInbox();
+  }
+
+  // ── Settings card ─────────────────────────────────────────────────────────
+
+  let _inboxCodeItem = null;
+
+  async function _loadInboxSettings() {
+    const row   = _el('s-inbox-row');
+    const steps = _el('s-inbox-steps');
+    const intro = _el('s-inbox-intro');
+    const code  = _el('s-inbox-code');
+    if (!_inboxReady()) {
+      if (row)   row.hidden = true;
+      if (steps) steps.hidden = true;
+      if (code)  code.hidden = true;
+      if (intro) intro.textContent = 'Your UniOrg email address will show here once email is switched on for UniOrg.';
+      return;
+    }
+    if (intro) intro.textContent = 'Forward a circular mail to your UniOrg email address, and UniOrg reads it the next time you open the app.';
+    if (row)   row.hidden = false;
+    if (steps) steps.hidden = false;
+    _text('s-inbox-address', 'Loading\u2026');
+    try {
+      const addr = await UniOrg.inbox.address(false);
+      _text('s-inbox-address', addr || 'Connect to the internet to see it.');
+    } catch (err) {
+      _text('s-inbox-address', 'Could not load it. Please try again.');
+    }
+    try {
+      _inboxCodeItem = await UniOrg.inbox.gmailCode();
+    } catch (_) { _inboxCodeItem = null; }
+    if (code) code.hidden = !_inboxCodeItem;
+    if (_inboxCodeItem) _text('s-inbox-code-value', _inboxCodeItem.code);
+  }
+
+  async function _copyInboxAddress() {
+    const addr = (_el('s-inbox-address') || {}).textContent || '';
+    if (!addr.includes('@')) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(addr); ok = true; } catch (_) {
+      try {
+        const r = document.createRange();
+        r.selectNodeContents(_el('s-inbox-address'));
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        ok = document.execCommand && document.execCommand('copy');
+      } catch (_) { ok = false; }
+    }
+    if (UniOrg.toast) UniOrg.toast(ok ? 'Address copied.' : 'Select the address and copy it.', ok ? 'success' : 'info', 2500);
+  }
+
+  function _resetInboxAddress() {
+    _showConfirm(
+      'Get a new email address?',
+      'Your current UniOrg email address will stop working. Update any Gmail forwarding to the new one.',
+      async () => {
+        try {
+          const addr = await UniOrg.inbox.address(true);
+          _text('s-inbox-address', addr || '\u2014');
+          if (UniOrg.toast) UniOrg.toast('New address ready. The old one no longer works.', 'success', 4000);
+        } catch (err) {
+          if (UniOrg.toast) UniOrg.toast('Could not change the address. Please try again.', 'error');
+        }
+      }
+    );
+  }
+
+  async function _inboxCodeDone() {
+    if (!_inboxCodeItem) return;
+    try {
+      await UniOrg.inbox.mark(_inboxCodeItem, 'done');
+      _inboxCodeItem = null;
+      const code = _el('s-inbox-code');
+      if (code) code.hidden = true;
+    } catch (_) {
+      if (UniOrg.toast) UniOrg.toast('Could not update that. Please try again.', 'error');
+    }
+  }
+
+  function _bindInboxSettings() {
+    const copy  = _el('s-inbox-copy-btn');
+    const reset = _el('s-inbox-reset-btn');
+    const done  = _el('s-inbox-code-done');
+    if (copy)  copy.addEventListener('click', _copyInboxAddress);
+    if (reset) reset.addEventListener('click', _resetInboxAddress);
+    if (done)  done.addEventListener('click', _inboxCodeDone);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -2662,6 +2930,8 @@
     _updateBadges();
     _renderShareHint();
     _consumeShare();
+    _bindInboxSettings();
+    _startInboxWatch();
 
     console.info(
       '%c◈ UniOrg — dashboard.js ready',

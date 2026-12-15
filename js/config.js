@@ -56,6 +56,13 @@ const UNIORG_CONFIG = {
   aiLoop: {
     debounceMs: 800,
   },
+
+  // ── Email circulars (js/inbox.js, supabase/functions/inbound-email) ───────
+  // The mail service's receiving domain, e.g. 'abc123.resend.app'. Not a
+  // secret. Empty until the mail service is set up; Settings then says so.
+  inbox: {
+    domain: '',
+  },
 };
 
 // Freeze so nothing accidentally mutates it at runtime
@@ -65,3 +72,4 @@ Object.freeze(UNIORG_CONFIG.extraction);
 Object.freeze(UNIORG_CONFIG.sync);
 Object.freeze(UNIORG_CONFIG.changelog);
 Object.freeze(UNIORG_CONFIG.aiLoop);
+Object.freeze(UNIORG_CONFIG.inbox);

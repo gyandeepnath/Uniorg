@@ -2094,6 +2094,9 @@ select.field option {
     color var(--ease);
 }
 
+.auth-sso-row[hidden], .auth-sso-btn[hidden], .auth-divider[hidden] { display: none; }
+.auth-sso-row.is-single { grid-template-columns: 1fr; }
+
 .auth-sso-btn:hover {
   background: var(--surface-3);
   border-color: var(--border-3);
@@ -4829,6 +4832,64 @@ select.field option {
   cursor: pointer;
 }
 .upload-install-btn[hidden] { display: none; }
+
+/* ── Circulars that arrived by email (js/inbox.js) ─────────────────────── */
+.inbox-banner {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--gold-border);
+  border-radius: 12px;
+  background: var(--gold-glow);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.inbox-banner[hidden] { display: none; }
+.inbox-banner-icon { width: 20px; height: 20px; flex: 0 0 20px; color: var(--gold); margin-top: 1px; }
+.inbox-banner-body { flex: 1 1 240px; min-width: 0; }
+.inbox-banner-title { font-weight: 600; color: var(--text); }
+.inbox-banner-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.inbox-banner-list li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.inbox-banner-list .inbox-item-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-banner-list .inbox-item-remove {
+  flex: 0 0 auto; border: 0; background: none; padding: 0 4px;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.inbox-banner-list .inbox-item-remove:hover { color: var(--red); }
+.inbox-banner-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.inbox-banner-actions .upload-install-btn[disabled] { opacity: 0.6; cursor: default; }
+.inbox-later-btn {
+  border: 0; background: none; padding: 6px 8px; color: var(--text-2);
+  font: inherit; cursor: pointer;
+}
+.inbox-later-btn:hover { color: var(--text); }
+
+.inbox-help { margin: 6px 0 10px; font-size: 0.8rem; line-height: 1.5; color: var(--text-2); }
+.inbox-address {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  word-break: break-all;
+  user-select: all;
+}
+.inbox-code {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin: 10px 0; padding: 10px 12px;
+  border: 1px solid var(--gold-border); border-radius: 10px; background: var(--gold-glow);
+  font-size: 0.82rem; color: var(--text-2);
+}
+.inbox-code[hidden] { display: none; }
+.inbox-code strong { font-family: var(--font-mono); font-size: 0.95rem; color: var(--text); letter-spacing: 0.04em; }
+.inbox-steps { margin: 8px 0 0; padding-left: 20px; font-size: 0.8rem; line-height: 1.55; color: var(--text-2); }
+.inbox-steps li { margin: 3px 0; }
+.inbox-steps[hidden], .inbox-row[hidden] { display: none; }
+
 .upload-install-btn:hover { background: var(--gold-light); border-color: var(--gold-light); }
 
 .upload-type-pill {
@@ -9611,6 +9672,21 @@ kbd {
     <!-- ── MAIN CONTENT AREA ─────────────────────────────────────────────── -->
     <main class="dashboard-main" id="dashboard-main" tabindex="-1">
 
+      <!-- Circulars that arrived by email (filled by dashboard.js from js/inbox.js) -->
+      <div class="inbox-banner" id="inbox-banner" role="status" hidden>
+        <svg class="inbox-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>
+        </svg>
+        <div class="inbox-banner-body">
+          <div class="inbox-banner-title" id="inbox-banner-title"></div>
+          <ul class="inbox-banner-list" id="inbox-banner-list"></ul>
+        </div>
+        <div class="inbox-banner-actions">
+          <button class="upload-install-btn" id="inbox-read-btn" type="button">Read them</button>
+          <button class="inbox-later-btn" id="inbox-later-btn" type="button">Not now</button>
+        </div>
+      </div>
+
       <!-- ════════════════════════════════════════════════════════════════
            VIEW 1 — TODAY'S DUTIES (default)
       ═══════════════════════════════════════════════════════════════════ -->
@@ -10090,6 +10166,31 @@ kbd {
               <button class="btn-ghost" id="s-apikey-clear-btn" style="height:28px;padding:0 10px;font-size:0.75rem;color:var(--red);display:none;">Clear</button>
             </div>
           </div>
+        </div>
+
+        <!-- Email circulars card (js/inbox.js) -->
+        <div class="settings-card" id="s-inbox-card">
+          <div class="settings-card-title">Email circulars to UniOrg</div>
+          <p class="inbox-help" id="s-inbox-intro">Forward a circular mail to your UniOrg email address, and UniOrg reads it the next time you open the app.</p>
+          <div class="settings-row inbox-row" id="s-inbox-row" hidden>
+            <span class="settings-row-label">Your UniOrg email address</span>
+            <div class="api-key-row">
+              <code class="inbox-address" id="s-inbox-address">—</code>
+              <button class="btn-ghost" id="s-inbox-copy-btn" type="button" style="height:28px;padding:0 10px;font-size:0.75rem;">Copy</button>
+              <button class="btn-ghost" id="s-inbox-reset-btn" type="button" style="height:28px;padding:0 10px;font-size:0.75rem;">New address</button>
+            </div>
+          </div>
+          <div class="inbox-code" id="s-inbox-code" hidden>
+            <span>Gmail’s confirmation code is <strong id="s-inbox-code-value"></strong>. Type it into Gmail’s forwarding settings.</span>
+            <button class="btn-ghost" id="s-inbox-code-done" type="button" style="height:28px;padding:0 10px;font-size:0.75rem;">I’ve entered it</button>
+          </div>
+          <ol class="inbox-steps" id="s-inbox-steps" hidden>
+            <li>To send university mail here automatically, open Gmail on a computer and go to Settings, See all settings, then Forwarding and POP/IMAP. Choose Add a forwarding address and paste the address above.</li>
+            <li>Gmail sends a confirmation code to UniOrg. It shows on this page within a minute or two; type it into Gmail.</li>
+            <li>In Gmail’s Settings, open Filters and blocked addresses and create a filter for the senders of circulars, for example @adtu.in. Choose Forward it to and pick this address.</li>
+            <li>If Gmail doesn’t offer forwarding, your university has turned it off. Forwarding a mail by hand still works.</li>
+            <li>Keep this address to yourself: anyone who has it can send mail into your UniOrg. New address replaces it.</li>
+          </ol>
         </div>
 
         <!-- Responsibilities card -->
@@ -11105,11 +11206,11 @@ kbd {
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 
-  <script src="js/config.js?v=7"></script>
+  <script src="js/config.js?v=8"></script>
   <script src="js/profile.js?v=7"></script>
   <script src="js/sync.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
-  <script src="js/auth.js?v=7"></script>
+  <script src="js/auth.js?v=8"></script>
   <script src="js/extractor.js?v=8"></script>
   <script src="js/excel.js?v=7"></script>
   <script src="js/changelog.js?v=7"></script>
@@ -11117,11 +11218,12 @@ kbd {
   <script src="js/me-ui.js?v=7"></script>
   <script src="js/onboard.js?v=7"></script>
   <script src="js/api-setup.js?v=7"></script>
-  <script src="js/dashboard.js?v=8"></script>
+  <script src="js/dashboard.js?v=9"></script>
 
   <!-- Graph & feature modules — after existing modules, before router -->
   <script src="js/momentum.js?v=7"></script>
   <script src="js/share.js?v=8"></script>
+  <script src="js/inbox.js?v=8"></script>
   <script src="js/clashes.js?v=7"></script>
   <script src="js/revisions.js?v=7"></script>
   <script src="js/related.js?v=7"></script>
