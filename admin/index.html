@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>UniOrg — Super Admin</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Epilogue:wght@400;500;600&family=Geist+Mono&display=swap" rel="stylesheet" />
+
+  <!-- Admin styles (self-contained, no base.css dependency) -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <div class="admin-login-page" id="admin-login-page" role="main">
+    <div class="admin-login-card">
+
+      <!-- Logo -->
+      <div class="admin-login-logo">
+        <svg class="admin-login-logo-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <polygon points="16,2 30,16 16,30 2,16"
+            stroke="currentColor" stroke-width="1.5" fill="none"/>
+          <polygon points="16,8 24,16 16,24 8,16"
+            stroke="currentColor" stroke-width="1" fill="none" opacity="0.5"/>
+          <circle cx="16" cy="16" r="2.5" fill="currentColor"/>
+        </svg>
+        <div>
+          <div class="admin-login-logo-text">
+            UniOrg
+            <span class="admin-login-logo-badge">ADMIN</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Heading -->
+      <div class="admin-login-title">Super Admin Login</div>
+      <div class="admin-login-sub">
+        This area is restricted.<br>
+        Access is granted to authorised administrators only.
+      </div>
+
+      <!-- Error banner -->
+      <div class="admin-login-error hidden" id="admin-login-error" role="alert" aria-live="polite"></div>
+
+      <!-- Login form -->
+      <form id="admin-login-form" novalidate>
+
+        <!-- Username -->
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="admin-username">Admin Username</label>
+          <input
+            class="admin-field"
+            type="text"
+            id="admin-username"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="Enter your admin username"
+            aria-required="true"
+            aria-describedby="admin-username-err"
+          />
+          <div class="admin-field-error-msg hidden" id="admin-username-err"></div>
+        </div>
+
+        <!-- Password -->
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="admin-password">Password</label>
+          <input
+            class="admin-field"
+            type="password"
+            id="admin-password"
+            name="password"
+            autocomplete="current-password"
+            placeholder="Enter your password"
+            aria-required="true"
+            aria-describedby="admin-password-err"
+          />
+          <div class="admin-field-error-msg hidden" id="admin-password-err"></div>
+        </div>
+
+        <!-- Submit -->
+        <button
+          class="btn-primary btn-full"
+          type="submit"
+          id="admin-login-submit"
+          style="margin-top: 8px;"
+        >
+          Sign In to Admin Panel
+        </button>
+
+      </form>
+
+      <!-- Footer note -->
+      <div style="margin-top: 24px; font-size: 0.78rem; color: var(--muted); text-align: center; line-height: 1.5;">
+        Credentials are stored as Supabase environment secrets.<br>
+        They are not linked to any regular user account.
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="admin-toast-container" id="admin-toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Supabase CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
+  <!-- Admin JS -->
+  <script src="admin.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,942 @@
+<!--
+  UniOrg — pages/dashboard.html
+  ===============================
+  Injected into #uniorg-app by router.js.
+  All interactivity handled by js/dashboard.js — no inline scripts here.
+
+  7 Views (switched by sidebar nav + URL hash):
+    1. duties      — Today's duties + overdue (default)
+    2. all-tasks   — All tasks with filters
+    3. week        — Weekly grid calendar view
+    4. upload      — Drag-drop document upload + docs list
+    5. review      — Low-confidence tasks awaiting confirmation
+    6. changelog   — Audit trail of all changes
+    7. settings    — Profile summary + API key + export
+
+  Structure:
+    .dashboard-page
+      .dashboard-topbar         Brand, search, upload btn, quickadd, avatar
+      .dashboard-body
+        .dashboard-sidebar      7 nav items + sync status + version
+        .sidebar-overlay        Mobile backdrop
+        .dashboard-main
+          .dashboard-view       (one per view, active class toggled)
+          ...
+
+  Modals / overlays (always rendered, hidden by default):
+    #extraction-overlay         Extraction progress
+    #task-detail-backdrop       Task detail slide-over
+    #visibility-modal-backdrop  Visibility selector (post-extraction)
+    #confirm-modal-backdrop     Generic confirm dialog
+-->
+
+<div class="dashboard-page" id="page-dashboard" role="main">
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       TOP BAR
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <header class="dashboard-topbar" role="banner" id="dashboard-topbar">
+
+    <!-- Mobile hamburger -->
+    <button class="topbar-menu-btn" id="topbar-menu-btn" aria-label="Open navigation menu" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6"  x2="21" y2="6"/>
+        <line x1="3" y1="12" x2="21" y2="12"/>
+        <line x1="3" y1="18" x2="21" y2="18"/>
+      </svg>
+    </button>
+
+    <!-- Brand -->
+    <a class="dashboard-brand" href="#" aria-label="UniOrg — go to duties view" id="dashboard-brand-link">
+      <svg class="dashboard-brand-icon" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="28" height="28" rx="6" fill="#13131a"/>
+        <polygon points="14,3 25,14 14,25 3,14" fill="none" stroke="#c9a84c" stroke-width="1.2"/>
+        <polygon points="14,8 20,14 14,20 8,14" fill="#c9a84c" opacity="0.18"/>
+        <circle cx="14" cy="14" r="2.5" fill="#c9a84c"/>
+      </svg>
+      <span class="dashboard-brand-name">UniOrg</span>
+    </a>
+
+    <!-- Search -->
+    <div class="dashboard-search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/>
+        <path d="m21 21-4.35-4.35"/>
+      </svg>
+      <input
+        class="dashboard-search"
+        type="search"
+        id="dashboard-search-input"
+        placeholder="Search tasks… (/)"
+        aria-label="Search tasks"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+
+    <!-- Right actions -->
+    <div class="dashboard-topbar-right">
+
+      <button class="topbar-upload-btn" id="topbar-upload-btn" aria-label="Upload document">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="topbar-label">Upload</span>
+      </button>
+
+      <button class="topbar-quickadd-btn" id="topbar-quickadd-btn" aria-label="Quick add task (N)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5"  y1="12" x2="19" y2="12"/>
+        </svg>
+        <span class="topbar-label">Add</span>
+        <span class="topbar-kbd">N</span>
+      </button>
+
+      <!-- Avatar / profile dropdown trigger -->
+      <div style="position:relative">
+        <button class="topbar-avatar-btn" id="topbar-avatar-btn" aria-label="Profile menu" aria-haspopup="true" aria-expanded="false">
+          <span id="topbar-avatar-initials">?</span>
+        </button>
+        <!-- Profile dropdown (populated + shown by dashboard.js) -->
+        <div class="topbar-profile-dropdown" id="topbar-profile-dropdown" aria-label="Profile menu" hidden>
+          <div class="profile-dropdown-header">
+            <div class="profile-dropdown-name" id="pd-name">—</div>
+            <div class="profile-dropdown-email" id="pd-email">—</div>
+            <div class="profile-dropdown-mode" id="pd-mode">personal</div>
+          </div>
+          <div class="profile-dropdown-items">
+            <button class="profile-dropdown-item" id="pd-settings-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+              </svg>
+              Profile &amp; Settings
+            </button>
+            <button class="profile-dropdown-item" id="pd-export-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Export my data
+            </button>
+            <div class="profile-dropdown-divider"></div>
+            <button class="profile-dropdown-item danger" id="pd-logout-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       BODY: SIDEBAR + MAIN
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="dashboard-body">
+
+    <!-- Sidebar overlay (mobile) -->
+    <div class="sidebar-overlay" id="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- ── SIDEBAR ───────────────────────────────────────────────────────── -->
+    <nav class="dashboard-sidebar" id="dashboard-sidebar" aria-label="Dashboard navigation">
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Views</div>
+
+        <button class="sidebar-nav-btn active" data-view="duties" id="nav-duties">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8"  y1="2" x2="8"  y2="6"/>
+            <line x1="3"  y1="10" x2="21" y2="10"/>
+          </svg>
+          Today's Duties
+          <span class="sidebar-badge red" id="badge-overdue" style="display:none"></span>
+        </button>
+
+        <button class="sidebar-nav-btn" data-view="all-tasks" id="nav-all-tasks">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="8"  y1="6"  x2="21" y2="6"/>
+            <line x1="8"  y1="12" x2="21" y2="12"/>
+            <line x1="8"  y1="18" x2="21" y2="18"/>
+            <line x1="3"  y1="6"  x2="3.01" y2="6"/>
+            <line x1="3"  y1="12" x2="3.01" y2="12"/>
+            <line x1="3"  y1="18" x2="3.01" y2="18"/>
+          </svg>
+          All Tasks
+          <span class="sidebar-badge" id="badge-total" style="display:none"></span>
+        </button>
+
+        <button class="sidebar-nav-btn" data-view="week" id="nav-week">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+            <line x1="16" y1="2"  x2="16" y2="6"/>
+            <line x1="8"  y1="2"  x2="8"  y2="6"/>
+            <line x1="3"  y1="10" x2="21" y2="10"/>
+            <line x1="3"  y1="16" x2="21" y2="16"/>
+            <line x1="9"  y1="10" x2="9"  y2="22"/>
+            <line x1="15" y1="10" x2="15" y2="22"/>
+          </svg>
+          This Week
+        </button>
+
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Documents</div>
+
+        <button class="sidebar-nav-btn" data-view="upload" id="nav-upload">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="12" y1="18" x2="12" y2="12"/>
+            <line x1="9"  y1="15" x2="15" y2="15"/>
+          </svg>
+          Upload &amp; Extract
+        </button>
+
+        <button class="sidebar-nav-btn" data-view="review" id="nav-review">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+            <line x1="12" y1="9"  x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          Review Queue
+          <span class="sidebar-badge red" id="badge-review" style="display:none"></span>
+        </button>
+
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Account</div>
+
+        <button class="sidebar-nav-btn" data-view="changelog" id="nav-changelog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+          Changelog
+        </button>
+
+        <button class="sidebar-nav-btn" data-view="settings" id="nav-settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+          </svg>
+          Settings
+        </button>
+
+      </div>
+
+      <!-- Sidebar footer: sync status + version -->
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-sync" id="sidebar-sync-status">
+          <span class="status-dot status-dot-online" id="sidebar-sync-dot"></span>
+          <span id="sidebar-sync-text">Online</span>
+        </div>
+        <div class="sidebar-footer-version" id="sidebar-version">UniOrg v1.0.0</div>
+      </div>
+
+    </nav>
+    <!-- end sidebar -->
+
+    <!-- ── MAIN CONTENT AREA ─────────────────────────────────────────────── -->
+    <main class="dashboard-main" id="dashboard-main" tabindex="-1">
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 1 — TODAY'S DUTIES (default)
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view active" id="view-duties" aria-label="Today's duties" data-view="duties">
+
+        <!-- View header -->
+        <div class="view-header">
+          <div class="view-title-block">
+            <h1 class="view-title" id="duties-view-title">Today's Duties</h1>
+            <p class="view-subtitle" id="duties-view-date">Loading…</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn-secondary" id="duties-refresh-btn" aria-label="Refresh tasks" style="height:34px;padding:0 14px;font-size:0.8rem;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="1 4 1 10 7 10"/>
+                <path d="M3.51 15a9 9 0 102.13-9.36L1 10"/>
+              </svg>
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- Stats row -->
+        <div class="stats-row anim-stagger" id="duties-stats-row">
+          <div class="stat-card anim-fade-up">
+            <div class="stat-card-value" id="stat-due-today">—</div>
+            <div class="stat-card-label">Due Today</div>
+          </div>
+          <div class="stat-card overdue anim-fade-up">
+            <div class="stat-card-value" id="stat-overdue">—</div>
+            <div class="stat-card-label">Overdue</div>
+          </div>
+          <div class="stat-card anim-fade-up">
+            <div class="stat-card-value" id="stat-pending">—</div>
+            <div class="stat-card-label">Pending</div>
+          </div>
+          <div class="stat-card done anim-fade-up">
+            <div class="stat-card-value" id="stat-done">—</div>
+            <div class="stat-card-label">Done</div>
+            <div class="stat-progress">
+              <div class="stat-progress-fill" id="stat-progress-fill" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Overdue block -->
+        <div id="overdue-section" style="display:none">
+          <div class="section-head">
+            <span class="section-title">
+              Overdue
+              <span class="section-title-count" id="overdue-count">0</span>
+            </span>
+          </div>
+          <div class="task-list" id="overdue-list"></div>
+        </div>
+
+        <!-- Today block -->
+        <div id="today-section" style="margin-top: var(--sp-6)">
+          <div class="section-head">
+            <span class="section-title">
+              Due Today
+              <span class="section-title-count" id="today-count">0</span>
+            </span>
+          </div>
+          <div class="task-list" id="today-list"></div>
+          <div class="empty-state" id="today-empty" style="display:none; padding: var(--sp-10) 0;">
+            <div class="empty-state-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </div>
+            <div class="empty-state-title">All clear for today</div>
+            <div class="empty-state-sub">No tasks due today. Upload a document or add tasks manually.</div>
+          </div>
+        </div>
+
+        <!-- Upcoming block (next 7 days) -->
+        <div id="upcoming-section" style="margin-top: var(--sp-8); display:none">
+          <div class="section-head">
+            <span class="section-title">
+              Coming Up
+              <span class="section-title-count" id="upcoming-count">0</span>
+            </span>
+            <button class="section-action-link" id="upcoming-see-all-btn">See all →</button>
+          </div>
+          <div class="task-list" id="upcoming-list"></div>
+        </div>
+
+      </section>
+      <!-- end view-duties -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 2 — ALL TASKS
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-all-tasks" aria-label="All tasks" data-view="all-tasks">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">All Tasks</h2>
+            <p class="view-subtitle" id="all-tasks-count-label">Loading…</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn-secondary" id="all-tasks-export-btn" aria-label="Export tasks" style="height:34px;padding:0 14px;font-size:0.8rem;">
+              Export
+            </button>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="filter-row" id="all-tasks-filters">
+          <select class="filter-select" id="filter-status" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="in_progress">In Progress</option>
+            <option value="done">Done</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <select class="filter-select" id="filter-priority" aria-label="Filter by priority">
+            <option value="">All priorities</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <select class="filter-select" id="filter-type" aria-label="Filter by type">
+            <option value="">All types</option>
+            <option value="exam">Exam</option>
+            <option value="admin">Admin</option>
+            <option value="teaching">Teaching</option>
+            <option value="class">Class</option>
+            <option value="coordination">Coordination</option>
+            <option value="invigilation">Invigilation</option>
+            <option value="assignment">Assignment</option>
+            <option value="other">Other</option>
+          </select>
+          <select class="filter-select" id="filter-source" aria-label="Filter by source">
+            <option value="">All sources</option>
+            <option value="extracted">Extracted</option>
+            <option value="manual">Manual</option>
+          </select>
+          <button class="filter-chip" id="filter-clear-btn" style="display:none">
+            Clear filters
+          </button>
+        </div>
+
+        <!-- Task list -->
+        <div class="task-list" id="all-tasks-list"></div>
+
+        <div class="empty-state" id="all-tasks-empty" style="display:none">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.35-4.35"/>
+            </svg>
+          </div>
+          <div class="empty-state-title" id="all-tasks-empty-title">No tasks yet</div>
+          <div class="empty-state-sub" id="all-tasks-empty-sub">Upload a document to extract tasks, or add them manually.</div>
+        </div>
+
+        <!-- Load more -->
+        <div style="text-align:center; margin-top: var(--sp-6); display:none" id="all-tasks-load-more-wrap">
+          <button class="btn-ghost" id="all-tasks-load-more-btn" style="font-size:0.8rem;">
+            Load more tasks
+          </button>
+        </div>
+
+      </section>
+      <!-- end view-all-tasks -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 3 — WEEK VIEW
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-week" aria-label="Weekly view" data-view="week">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">This Week</h2>
+            <p class="view-subtitle" id="week-range-label">Loading…</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn-secondary" id="week-prev-btn" aria-label="Previous week" style="height:34px;padding:0 12px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+            </button>
+            <button class="btn-secondary" id="week-today-btn" style="height:34px;padding:0 12px;font-size:0.8rem;">Today</button>
+            <button class="btn-secondary" id="week-next-btn" aria-label="Next week" style="height:34px;padding:0 12px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="week-grid" id="week-grid"></div>
+
+        <div class="empty-state" id="week-empty" style="display:none">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8"  y1="2" x2="8"  y2="6"/>
+              <line x1="3"  y1="10" x2="21" y2="10"/>
+            </svg>
+          </div>
+          <div class="empty-state-title">Nothing scheduled this week</div>
+          <div class="empty-state-sub">Tasks with deadlines in this week will appear here.</div>
+        </div>
+
+      </section>
+      <!-- end view-week -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 4 — UPLOAD & EXTRACT
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-upload" aria-label="Upload documents" data-view="upload">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">Upload &amp; Extract</h2>
+            <p class="view-subtitle">Drop any university document — UniOrg extracts your relevant tasks instantly.</p>
+          </div>
+        </div>
+
+        <!-- Drag-drop zone -->
+        <div
+          class="upload-zone"
+          id="upload-zone"
+          role="button"
+          tabindex="0"
+          aria-label="Upload document — click or drag and drop"
+        >
+          <input
+            type="file"
+            id="upload-file-input"
+            accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv,.docx"
+            multiple
+            aria-hidden="true"
+            tabindex="-1"
+          />
+          <svg class="upload-zone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <div class="upload-zone-title">Drop a document here</div>
+          <div class="upload-zone-sub">
+            UniOrg will extract every task, deadline, and duty relevant to your profile from the document.
+          </div>
+          <div class="upload-zone-types">
+            <span class="upload-type-pill">PDF</span>
+            <span class="upload-type-pill">Scanned PDF</span>
+            <span class="upload-type-pill">XLSX</span>
+            <span class="upload-type-pill">CSV</span>
+            <span class="upload-type-pill">JPG / PNG</span>
+            <span class="upload-type-pill">DOCX</span>
+          </div>
+          <button class="upload-browse-btn" id="upload-browse-btn" type="button">Browse files</button>
+        </div>
+
+        <!-- Documents list -->
+        <div style="margin-top: var(--sp-8)">
+          <div class="section-head">
+            <span class="section-title">
+              Uploaded Documents
+              <span class="section-title-count" id="docs-count">0</span>
+            </span>
+            <button class="section-action-link" id="docs-clear-btn" style="display:none">Clear all</button>
+          </div>
+          <div class="doc-list" id="doc-list"></div>
+          <div class="empty-state" id="docs-empty" style="padding: var(--sp-10) 0">
+            <div class="empty-state-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+              </svg>
+            </div>
+            <div class="empty-state-title">No documents yet</div>
+            <div class="empty-state-sub">Upload your first document above to start extracting tasks.</div>
+          </div>
+        </div>
+
+      </section>
+      <!-- end view-upload -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 5 — REVIEW QUEUE
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-review" aria-label="Review queue" data-view="review">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">Review Queue</h2>
+            <p class="view-subtitle">Tasks AI flagged as low-confidence. Review each one and confirm or reject.</p>
+          </div>
+        </div>
+
+        <div class="task-list" id="review-list"></div>
+
+        <div class="empty-state" id="review-empty">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </div>
+          <div class="empty-state-title">Review queue is empty</div>
+          <div class="empty-state-sub">All extracted tasks were high-confidence. Nothing needs your review.</div>
+        </div>
+
+      </section>
+      <!-- end view-review -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 6 — CHANGELOG
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-changelog" aria-label="Changelog" data-view="changelog">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">Changelog</h2>
+            <p class="view-subtitle">Every change to every task. Permanently recorded.</p>
+          </div>
+          <div class="view-actions">
+            <select class="filter-select" id="changelog-filter-trigger" aria-label="Filter by trigger">
+              <option value="">All changes</option>
+              <option value="manual">Manual</option>
+              <option value="extraction">Extraction</option>
+              <option value="ai_loop">AI Loop</option>
+              <option value="user_edit">User Edit</option>
+              <option value="system">System</option>
+            </select>
+            <button class="btn-secondary" id="changelog-export-btn" style="height:34px;padding:0 14px;font-size:0.8rem;">Export</button>
+          </div>
+        </div>
+
+        <div class="changelog-list" id="changelog-list"></div>
+
+        <div class="empty-state" id="changelog-empty" style="display:none">
+          <div class="empty-state-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </div>
+          <div class="empty-state-title">No changes recorded yet</div>
+          <div class="empty-state-sub">Every change you make will appear here.</div>
+        </div>
+
+        <div style="text-align:center; margin-top: var(--sp-6); display:none" id="changelog-load-more-wrap">
+          <button class="btn-ghost" id="changelog-load-more-btn" style="font-size:0.8rem;">Load older entries</button>
+        </div>
+
+      </section>
+      <!-- end view-changelog -->
+
+      <!-- ════════════════════════════════════════════════════════════════
+           VIEW 7 — SETTINGS
+      ═══════════════════════════════════════════════════════════════════ -->
+      <section class="dashboard-view" id="view-settings" aria-label="Settings" data-view="settings">
+
+        <div class="view-header">
+          <div class="view-title-block">
+            <h2 class="view-title">Settings</h2>
+            <p class="view-subtitle">Your profile, operating mode, and data preferences.</p>
+          </div>
+        </div>
+
+        <!-- Profile card -->
+        <div class="settings-card">
+          <div class="settings-card-title">Profile</div>
+          <div class="settings-row">
+            <span class="settings-row-label">Full name</span>
+            <span class="settings-row-value" id="s-fullname">—</span>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Email</span>
+            <span class="settings-row-value" id="s-email">—</span>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Employee ID</span>
+            <span class="settings-row-value" id="s-empid">—</span>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Department</span>
+            <span class="settings-row-value" id="s-dept">—</span>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Programme</span>
+            <span class="settings-row-value" id="s-prog">—</span>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Name aliases</span>
+            <span class="settings-row-value" id="s-aliases">—</span>
+          </div>
+        </div>
+
+        <!-- Operating mode card -->
+        <div class="settings-card">
+          <div class="settings-card-title">Operating Mode</div>
+          <div class="settings-row">
+            <span class="settings-row-label">Mode</span>
+            <span class="settings-row-value" id="s-mode">—</span>
+          </div>
+          <div class="settings-row" id="s-apikey-row">
+            <span class="settings-row-label">Anthropic API key</span>
+            <div class="api-key-row">
+              <span class="api-key-masked" id="s-apikey">Not set</span>
+              <button class="btn-ghost" id="s-apikey-clear-btn" style="height:28px;padding:0 10px;font-size:0.75rem;display:none;">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Responsibilities card -->
+        <div class="settings-card">
+          <div class="settings-card-title">Active Responsibilities</div>
+          <div class="settings-responsibilities" id="s-responsibilities">
+            <span class="settings-row-value muted" style="padding: var(--sp-3) 0">No responsibilities set.</span>
+          </div>
+        </div>
+
+        <!-- Data / export card -->
+        <div class="settings-card">
+          <div class="settings-card-title">Your Data</div>
+          <div class="settings-row">
+            <span class="settings-row-label">Export tasks</span>
+            <div style="display:flex;gap:var(--sp-2)">
+              <button class="btn-secondary" id="export-json-btn" style="height:32px;padding:0 12px;font-size:0.8rem;">JSON</button>
+              <button class="btn-secondary" id="export-csv-btn"  style="height:32px;padding:0 12px;font-size:0.8rem;">CSV</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Export changelog</span>
+            <button class="btn-secondary" id="export-changelog-btn" style="height:32px;padding:0 12px;font-size:0.8rem;">Export</button>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">Clear all local data</span>
+            <button class="btn-danger" id="clear-local-data-btn" style="height:32px;padding:0 12px;font-size:0.8rem;">Clear</button>
+          </div>
+        </div>
+
+        <!-- Danger zone -->
+        <div class="settings-card" style="border-color: var(--red-border);">
+          <div class="settings-card-title" style="color: var(--red-light);">Danger Zone</div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Sign out</div>
+              <div style="font-size:0.75rem;color:var(--muted);margin-top:3px">Clears local session. Your data remains in Supabase.</div>
+            </div>
+            <button class="btn-danger" id="settings-logout-btn" style="height:32px;padding:0 12px;font-size:0.8rem;">Sign out</button>
+          </div>
+        </div>
+
+      </section>
+      <!-- end view-settings -->
+
+    </main>
+    <!-- end dashboard-main -->
+
+  </div>
+  <!-- end dashboard-body -->
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       EXTRACTION PROGRESS OVERLAY
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="extraction-overlay" id="extraction-overlay" role="dialog" aria-modal="true" aria-label="Extracting tasks from document" aria-live="polite">
+    <div class="extraction-card">
+      <div class="extraction-spinner">
+        <div class="extraction-spinner-ring"></div>
+      </div>
+      <div class="extraction-title">Extracting your tasks…</div>
+      <div class="extraction-status-msg" id="extraction-status-msg">Preparing document</div>
+      <div class="extraction-progress-track">
+        <div class="extraction-progress-fill" id="extraction-progress-fill" style="width:4%"></div>
+      </div>
+      <div class="extraction-filename" id="extraction-filename"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       TASK DETAIL SLIDE-OVER
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="task-detail-backdrop" id="task-detail-backdrop" role="dialog" aria-modal="true" aria-label="Task details">
+    <div class="task-detail-panel" id="task-detail-panel">
+
+      <div class="task-detail-topbar">
+        <div style="display:flex;align-items:center;gap:var(--sp-2)">
+          <span class="task-badge type-other" id="detail-type-badge">type</span>
+          <span class="task-badge inv-awareness" id="detail-inv-badge">involvement</span>
+        </div>
+        <button class="task-detail-close-btn" id="task-detail-close-btn" aria-label="Close task detail">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6"  x2="6"  y2="18"/>
+            <line x1="6"  y1="6"  x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="task-detail-body" id="task-detail-body">
+
+        <h2 class="task-detail-title" id="detail-title">Task Title</h2>
+
+        <!-- Status buttons -->
+        <div class="task-detail-status-row" id="detail-status-row">
+          <button class="status-btn" data-status="pending"     id="status-btn-pending">Pending</button>
+          <button class="status-btn" data-status="in_progress" id="status-btn-in_progress">In Progress</button>
+          <button class="status-btn" data-status="done"        id="status-btn-done">Done</button>
+        </div>
+
+        <div class="task-detail-divider"></div>
+
+        <!-- Key fields -->
+        <div class="task-detail-field-group" id="detail-fields">
+
+          <div class="task-detail-field-row" id="detail-deadline-row" style="display:none">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8"  y1="2" x2="8"  y2="6"/>
+              <line x1="3"  y1="10" x2="21" y2="10"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Deadline</div>
+              <div class="task-detail-field-value" id="detail-deadline">—</div>
+            </div>
+          </div>
+
+          <div class="task-detail-field-row" id="detail-venue-row" style="display:none">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
+              <circle cx="12" cy="10" r="3"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Venue</div>
+              <div class="task-detail-field-value" id="detail-venue">—</div>
+            </div>
+          </div>
+
+          <div class="task-detail-field-row" id="detail-subject-row" style="display:none">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/>
+              <path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Subject / Course</div>
+              <div class="task-detail-field-value" id="detail-subject">—</div>
+            </div>
+          </div>
+
+          <div class="task-detail-field-row" id="detail-collab-row" style="display:none">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M23 21v-2a4 4 0 00-3-3.87"/>
+              <path d="M16 3.13a4 4 0 010 7.75"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Involved With</div>
+              <div class="task-detail-field-value" id="detail-collabs">—</div>
+            </div>
+          </div>
+
+          <div class="task-detail-field-row" id="detail-priority-row">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Priority</div>
+              <div class="task-detail-field-value" id="detail-priority">—</div>
+            </div>
+          </div>
+
+          <div class="task-detail-field-row" id="detail-visibility-row">
+            <svg class="task-detail-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <div>
+              <div class="task-detail-field-label">Visibility</div>
+              <div class="task-detail-field-value" id="detail-visibility">—</div>
+            </div>
+          </div>
+
+        </div>
+        <!-- end detail-fields -->
+
+        <!-- Notes -->
+        <div id="detail-notes-section" style="display:none">
+          <div class="task-detail-divider"></div>
+          <div class="task-detail-field-label" style="margin-bottom:var(--sp-2)">Notes</div>
+          <div class="task-detail-field-value" id="detail-notes" style="line-height:1.6;white-space:pre-wrap;word-break:break-word;"></div>
+        </div>
+
+        <!-- Source text (from extracted document) -->
+        <div id="detail-source-section" style="display:none">
+          <div class="task-detail-divider"></div>
+          <div class="task-detail-field-label" style="margin-bottom:var(--sp-2)">Source text (from document)</div>
+          <div class="task-detail-source-text" id="detail-source-text"></div>
+        </div>
+
+        <!-- Confidence reason -->
+        <div id="detail-confidence-section" style="display:none">
+          <div class="task-detail-divider"></div>
+          <div class="task-detail-field-label" style="margin-bottom:var(--sp-2)">AI confidence note</div>
+          <div class="task-detail-field-value" id="detail-confidence-reason" style="line-height:1.6;color:var(--amber-light);"></div>
+        </div>
+
+      </div>
+      <!-- end task-detail-body -->
+
+      <div class="task-detail-footer">
+        <button class="btn-ghost btn-danger" id="detail-delete-btn" style="height:34px;padding:0 14px;font-size:0.8rem;color:var(--red-light);">
+          Delete
+        </button>
+        <button class="btn-ghost" id="detail-archive-btn" style="height:34px;padding:0 14px;font-size:0.8rem;">
+          Archive
+        </button>
+      </div>
+
+    </div>
+    <!-- end task-detail-panel -->
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       VISIBILITY SELECTOR MODAL (post-extraction)
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="visibility-modal-backdrop" id="visibility-modal-backdrop" role="dialog" aria-modal="true" aria-label="Set task visibility">
+    <div class="visibility-modal">
+      <div class="visibility-modal-title">Who should see these tasks?</div>
+      <div class="visibility-modal-sub" id="visibility-modal-sub">
+        Extracted <strong id="visibility-task-count">0</strong> tasks from <strong id="visibility-doc-name">document</strong>.
+        Choose who can see them.
+      </div>
+      <div class="visibility-options">
+        <div class="visibility-option" data-visibility="private" tabindex="0" role="radio" aria-checked="true">
+          <div class="visibility-option-radio"></div>
+          <div class="visibility-option-text">
+            <div class="visibility-option-label">Private</div>
+            <div class="visibility-option-desc">Only you can see these tasks.</div>
+          </div>
+        </div>
+        <div class="visibility-option" data-visibility="department" tabindex="0" role="radio" aria-checked="false">
+          <div class="visibility-option-radio"></div>
+          <div class="visibility-option-text">
+            <div class="visibility-option-label">Department</div>
+            <div class="visibility-option-desc">Everyone in your department.</div>
+          </div>
+        </div>
+        <div class="visibility-option" data-visibility="programme" tabindex="0" role="radio" aria-checked="false">
+          <div class="visibility-option-radio"></div>
+          <div class="visibility-option-text">
+            <div class="visibility-option-label">Programme</div>
+            <div class="visibility-option-desc">Everyone in your programme.</div>
+          </div>
+        </div>
+        <div class="visibility-option" data-visibility="institution" tabindex="0" role="radio" aria-checked="false">
+          <div class="visibility-option-radio"></div>
+          <div class="visibility-option-text">
+            <div class="visibility-option-label">Institution-wide</div>
+            <div class="visibility-option-desc">All faculty at your institution.</div>
+          </div>
+        </div>
+      </div>
+      <div class="visibility-modal-actions">
+        <button class="btn-secondary" id="visibility-cancel-btn">Cancel</button>
+        <button class="btn-primary" id="visibility-confirm-btn">Save Tasks</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       GENERIC CONFIRM MODAL
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="confirm-modal-backdrop" id="confirm-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="confirm-modal">
+      <div class="confirm-modal-icon" id="confirm-modal-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+        </svg>
+      </div>
+      <div class="confirm-modal-title" id="confirm-modal-title">Are you sure?</div>
+      <div class="confirm-modal-msg"   id="confirm-modal-msg">This action cannot be undone.</div>
+      <div class="confirm-modal-actions">
+        <button class="btn-secondary" id="confirm-cancel-btn">Cancel</button>
+        <button class="btn-danger"    id="confirm-ok-btn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+<!-- end .dashboard-page -->

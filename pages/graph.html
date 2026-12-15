@@ -1,0 +1,35 @@
+<!--
+  UniOrg — pages/graph.html
+  =========================
+  Injected into #page-graph by router.js. All interactivity in js/graph.js.
+  Pure shell: control bar, canvas, SVG pulse overlay, detail panel.
+-->
+<div class="graph-page" role="main" aria-label="Task graph">
+
+  <div class="graph-topbar">
+    <button class="graph-back" id="graph-back-btn" aria-label="Back to dashboard">← Dashboard</button>
+    <div class="graph-title">Task Graph</div>
+    <div class="graph-controls" id="graph-controls">
+      <button class="graph-chip" data-filter="dueSoon">Due soon</button>
+      <button class="graph-chip" data-filter="watched">Watched</button>
+    </div>
+  </div>
+
+  <div class="graph-root" id="graph-root">
+    <canvas id="graph-cv"></canvas>
+    <svg id="graph-pulses" xmlns="http://www.w3.org/2000/svg"></svg>
+
+    <aside class="graph-detail" id="graph-detail" aria-label="Task detail">
+      <!-- populated by graph.js -->
+    </aside>
+    <button class="graph-panel-close" id="graph-panel-close" aria-label="Close detail">×</button>
+
+    <div class="graph-scrubber" id="graph-scrubber">
+      <button class="graph-scrubber-reset" id="graph-scrubber-reset" title="Reset to today">⟲</button>
+      <input type="range" id="graph-scrubber-range" min="0" max="120" value="0" step="1"
+             aria-label="Semester timeline scrubber" />
+      <span class="graph-scrubber-label" id="graph-scrubber-label">Today</span>
+    </div>
+  </div>
+
+</div>

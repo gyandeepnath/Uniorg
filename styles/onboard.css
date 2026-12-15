@@ -1,0 +1,1271 @@
+/**
+ * UniOrg — onboard.css
+ * =====================
+ * Styles for the 5-step profile builder.
+ *
+ * All values use var(--*) tokens from base.css.
+ * Never hardcode colours here.
+ *
+ * Contents:
+ *   1. Onboard page shell
+ *   2. Top bar: brand + progress
+ *   3. Step dots (morphing)
+ *   4. Step header area
+ *   5. Main content panel + transitions
+ *   6. Step panels (specific overrides)
+ *   7. Tag input (chips)
+ *   8. Checkbox / radio grids
+ *   9. Completion screen
+ *  10. Bottom navigation bar
+ *  11. Responsive
+ */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   1. ONBOARD PAGE SHELL
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-page {
+  min-height: 100vh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* Subtle background texture */
+.onboard-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(201, 168, 76, 0.05) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 40% at 90% 90%, rgba(106, 58, 191, 0.04) 0%, transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.onboard-page > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2. TOP BAR
+   Sticky. Contains: brand | progress bar | step dots | skip button
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-overlay);
+  background: rgba(12, 12, 16, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 var(--sp-8);
+  height: 60px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+}
+
+/* Brand in topbar */
+.onboard-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.onboard-brand-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.onboard-brand-name {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.02em;
+}
+
+/* Progress bar track — fills centre of topbar */
+.onboard-progress-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onboard-progress-track {
+  height: 3px;
+  background: var(--border-2);
+  border-radius: var(--r-full);
+  overflow: hidden;
+}
+
+.onboard-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold), var(--gold-light));
+  border-radius: var(--r-full);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 0 8px rgba(201, 168, 76, 0.4);
+}
+
+/* Step label row below progress bar */
+.onboard-step-labels {
+  display: flex;
+  gap: 0;
+}
+
+.onboard-step-label {
+  flex: 1;
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  text-align: center;
+  transition: color var(--ease);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+
+.onboard-step-label.active {
+  color: var(--gold);
+}
+
+.onboard-step-label.done {
+  color: var(--green-light);
+}
+
+/* Skip button */
+.onboard-skip-btn {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  transition: color var(--ease), background var(--ease);
+  white-space: nowrap;
+}
+
+.onboard-skip-btn:hover {
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   3. STEP DOTS (morphing indicator)
+   Shown below topbar. Active dot stretches wide (gold).
+   Done dots are green with checkmark. Upcoming dots are muted.
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-5) 0 var(--sp-4);
+}
+
+.onboard-dot {
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--border-2);
+  transition:
+    width 0.35s var(--ease-spring),
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+}
+
+.onboard-dot.active {
+  width: 32px;
+  background: var(--gold);
+  box-shadow: 0 0 10px rgba(201, 168, 76, 0.5);
+}
+
+.onboard-dot.done {
+  width: 8px;
+  background: var(--green);
+}
+
+/* Checkmark inside done dot */
+.onboard-dot.done::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='5' viewBox='0 0 6 5'%3E%3Cpath d='M1 2.5l1.5 1.5L5 1' stroke='%230c0c10' stroke-width='1.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+}
+
+.onboard-dot.upcoming {
+  width: 8px;
+  background: var(--border-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   4. STEP HEADER AREA
+   Step number + title + subtitle. Updated by JS per step.
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-step-header {
+  text-align: center;
+  padding: var(--sp-2) var(--sp-8) var(--sp-6);
+  max-width: 540px;
+  margin: 0 auto;
+}
+
+.onboard-step-number {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: var(--sp-2);
+}
+
+.onboard-step-title {
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
+  margin-bottom: var(--sp-2);
+}
+
+.onboard-step-sub {
+  font-size: 0.9375rem;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   5. MAIN CONTENT + PANEL TRANSITIONS
+   Outer container clips overflow. Inner track slides left/right.
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-content {
+  flex: 1;
+  overflow: hidden;
+  padding: 0 var(--sp-6);
+}
+
+/* The sliding track that holds all step panels side by side */
+.onboard-panels-track {
+  display: flex;
+  width: 100%;
+  position: relative;
+}
+
+/* Each individual step panel */
+.onboard-panel {
+  min-width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: none;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding-bottom: var(--sp-16);
+}
+
+.onboard-panel.active {
+  display: flex;
+  animation: panel-enter-forward 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.onboard-panel.exit-backward {
+  animation: panel-exit-backward 0.25s ease forwards;
+}
+
+.onboard-panel.exit-forward {
+  animation: panel-exit-forward 0.25s ease forwards;
+}
+
+.onboard-panel.enter-backward {
+  animation: panel-enter-backward 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes panel-enter-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-enter-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes panel-exit-forward {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+@keyframes panel-exit-backward {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* ── Form card within each panel ─────────────────────────────────────────── */
+
+.onboard-card {
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-xl);
+  padding: var(--sp-8);
+  box-shadow: var(--shadow-md);
+}
+
+.onboard-card + .onboard-card {
+  margin-top: var(--sp-4);
+}
+
+/* ── Section heading with gradient underline ─────────────────────────────── */
+
+.onboard-section-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  padding-bottom: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.onboard-section-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--gold-border), transparent);
+}
+
+/* ── Form fields within panels ───────────────────────────────────────────── */
+
+.onboard-field-row {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+.onboard-field-row-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.onboard-field-row-3 {
+  grid-template-columns: auto 1fr 1fr;
+}
+
+/* Title select — narrower */
+.onboard-title-select {
+  min-width: 100px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   6. STEP-SPECIFIC PANEL STYLES
+═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Step 2: Department/Course ───────────────────────────────────────────── */
+
+.onboard-select-wrap {
+  position: relative;
+}
+
+/* Loading spinner inside select */
+.onboard-select-loading {
+  position: absolute;
+  right: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-2);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+/* Semester checkboxes — horizontal wrap */
+.onboard-semester-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+}
+
+.onboard-sem-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  user-select: none;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-2);
+  background: var(--surface-3);
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    color var(--ease);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.onboard-sem-check:hover {
+  border-color: var(--border-3);
+  color: var(--text);
+}
+
+.onboard-sem-check input[type="checkbox"] {
+  display: none;
+}
+
+.onboard-sem-check.checked {
+  background: var(--gold-dim);
+  border-color: var(--gold-border);
+  color: var(--gold);
+}
+
+/* ── Step 3: Responsibilities grid ──────────────────────────────────────── */
+
+.onboard-resp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-4);
+}
+
+.onboard-resp-count {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.onboard-resp-count span {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.onboard-resp-toggle {
+  font-size: 0.8125rem;
+  color: var(--gold);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+  transition: background var(--ease);
+}
+
+.onboard-resp-toggle:hover {
+  background: var(--gold-dim);
+}
+
+/* Responsibilities checkbox grid — 3 columns */
+.onboard-resp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-2);
+}
+
+.onboard-resp-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease);
+  user-select: none;
+}
+
+.onboard-resp-item:hover {
+  background: var(--surface-2);
+}
+
+.onboard-resp-item.checked {
+  background: var(--gold-glow);
+  border-color: var(--gold-border);
+}
+
+.onboard-resp-item input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 1px;
+  transition: background var(--ease), border-color var(--ease);
+  position: relative;
+}
+
+.onboard-resp-item.checked input[type="checkbox"] {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.onboard-resp-item.checked input[type="checkbox"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' viewBox='0 0 10 8'%3E%3Cpath d='M1 4l2.5 2.5L9 1' stroke='%230c0c10' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+}
+
+.onboard-resp-label {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  line-height: 1.4;
+  transition: color var(--ease);
+}
+
+.onboard-resp-item.checked .onboard-resp-label {
+  color: var(--text);
+}
+
+/* ── Step 4: Preferences ─────────────────────────────────────────────────── */
+
+.onboard-priority-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-3);
+}
+
+.onboard-priority-option {
+  position: relative;
+}
+
+.onboard-priority-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.onboard-priority-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-3);
+  background: var(--surface-2);
+  border: 1.5px solid var(--border-2);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    box-shadow var(--ease);
+  text-align: center;
+  user-select: none;
+}
+
+.onboard-priority-card:hover {
+  border-color: var(--border-3);
+  background: var(--surface-3);
+}
+
+.onboard-priority-option input[type="radio"]:checked + .onboard-priority-card {
+  background: var(--gold-glow);
+  border-color: var(--gold-border);
+  box-shadow: 0 0 0 2px var(--gold-glow);
+}
+
+.onboard-priority-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.onboard-priority-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.onboard-priority-desc {
+  font-size: 0.6875rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.onboard-priority-option input[type="radio"]:checked + .onboard-priority-card .onboard-priority-name {
+  color: var(--gold);
+}
+
+/* Notification options — row of toggles */
+.onboard-notif-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-3);
+}
+
+.onboard-notif-option {
+  position: relative;
+}
+
+.onboard-notif-option input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.onboard-notif-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-3);
+  background: var(--surface-2);
+  border: 1.5px solid var(--border-2);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease);
+  text-align: center;
+  user-select: none;
+}
+
+.onboard-notif-card:hover {
+  border-color: var(--border-3);
+}
+
+.onboard-notif-option input[type="checkbox"]:checked + .onboard-notif-card {
+  background: var(--gold-glow);
+  border-color: var(--gold-border);
+}
+
+.onboard-notif-icon {
+  font-size: 1.25rem;
+}
+
+.onboard-notif-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.onboard-notif-option input[type="checkbox"]:checked + .onboard-notif-card .onboard-notif-name {
+  color: var(--gold);
+}
+
+/* ── Step 5: Intelligence ────────────────────────────────────────────────── */
+
+.onboard-rhythm-hint {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-style: italic;
+  padding: var(--sp-2) var(--sp-4);
+  border-left: 2px solid var(--gold-border);
+  background: var(--gold-glow);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  margin-bottom: var(--sp-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   7. TAG INPUT (chips)
+   Used on: aliases, subjects, course codes, collaborators, recurring tasks
+═══════════════════════════════════════════════════════════════════════════ */
+
+/* Base styles live in base.css (.tag-input-wrap, .tag-chip, .tag-input-field)
+   Overrides here for onboarding context */
+
+.onboard-tag-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  min-height: 44px;
+  align-items: flex-start;
+  cursor: text;
+  transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+.onboard-tag-wrap:focus-within {
+  border-color: var(--gold-border);
+  box-shadow: 0 0 0 3px var(--gold-glow);
+}
+
+.onboard-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--sp-2) 2px var(--sp-3);
+  background: var(--gold-dim);
+  border: 1px solid var(--gold-border);
+  border-radius: var(--r-full);
+  font-size: 0.8125rem;
+  color: var(--gold);
+  white-space: nowrap;
+  animation: chip-pop 0.2s var(--ease-spring);
+}
+
+@keyframes chip-pop {
+  from { transform: scale(0.85); opacity: 0.6; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+.onboard-tag-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(201, 168, 76, 0.18);
+  color: var(--gold);
+  font-size: 0.625rem;
+  cursor: pointer;
+  transition: background var(--ease);
+  line-height: 1;
+  flex-shrink: 0;
+  border: none;
+}
+
+.onboard-tag-chip-x:hover {
+  background: var(--gold);
+  color: var(--bg);
+}
+
+.onboard-tag-input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 0.9375rem;
+  font-family: var(--font-body);
+  color: var(--text);
+  min-width: 120px;
+  flex: 1;
+  padding: 2px 0;
+}
+
+.onboard-tag-input::placeholder {
+  color: var(--muted);
+}
+
+/* Tag hint text */
+.onboard-tag-hint {
+  font-size: 0.75rem;
+  color: var(--muted-2);
+  margin-top: var(--sp-1);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   8. CHECKBOX / RADIO GROUPS
+═══════════════════════════════════════════════════════════════════════════ */
+
+/* Inline checkbox for "Remember me" style toggles */
+.onboard-check-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  cursor: pointer;
+  user-select: none;
+}
+
+.onboard-check-inline input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--ease), border-color var(--ease);
+  position: relative;
+}
+
+.onboard-check-inline input[type="checkbox"]:checked {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.onboard-check-inline input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' viewBox='0 0 10 8'%3E%3Cpath d='M1 4l2.5 2.5L9 1' stroke='%230c0c10' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+}
+
+.onboard-check-inline label {
+  font-size: 0.9375rem;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+/* Reminder lead time and visibility — styled select */
+.onboard-select-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   9. COMPLETION SCREEN
+   Shown after Step 5 submit. Profile preview + mode selection.
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-complete {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-6) var(--sp-16);
+  max-width: 640px;
+  margin: 0 auto;
+  width: 100%;
+  animation: fade-up 0.4s ease;
+}
+
+.onboard-complete.active {
+  display: flex;
+}
+
+/* Success icon */
+.onboard-complete-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--gold-dim);
+  border: 1px solid var(--gold-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: complete-pop 0.5s var(--ease-spring);
+}
+
+@keyframes complete-pop {
+  from { transform: scale(0.6); opacity: 0; }
+  to   { transform: scale(1);   opacity: 1; }
+}
+
+.onboard-complete-title {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+}
+
+.onboard-complete-sub {
+  font-size: 1rem;
+  color: var(--text-2);
+  text-align: center;
+  max-width: 400px;
+  line-height: 1.6;
+}
+
+/* Profile preview card */
+.onboard-profile-preview {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-xl);
+  padding: var(--sp-6);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+
+.onboard-preview-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--gold-dim);
+  border: 2px solid var(--gold-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--gold);
+  flex-shrink: 0;
+}
+
+.onboard-preview-info {
+  flex: 1;
+}
+
+.onboard-preview-name {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.onboard-preview-role {
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+
+.onboard-preview-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+/* Mode selection cards */
+.onboard-mode-heading {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  align-self: flex-start;
+  width: 100%;
+}
+
+.onboard-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-3);
+  width: 100%;
+}
+
+.onboard-mode-option {
+  position: relative;
+}
+
+.onboard-mode-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.onboard-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-5) var(--sp-4);
+  background: var(--surface);
+  border: 1.5px solid var(--border-2);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    box-shadow var(--ease);
+  height: 100%;
+  user-select: none;
+}
+
+.onboard-mode-card:hover {
+  border-color: var(--border-3);
+  background: var(--surface-2);
+}
+
+.onboard-mode-option input[type="radio"]:checked + .onboard-mode-card {
+  background: var(--gold-glow);
+  border-color: var(--gold-border);
+  box-shadow: 0 0 0 2px var(--gold-glow);
+}
+
+.onboard-mode-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.onboard-mode-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.onboard-mode-desc {
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.5;
+  flex: 1;
+}
+
+.onboard-mode-option input[type="radio"]:checked + .onboard-mode-card .onboard-mode-name {
+  color: var(--gold);
+}
+
+/* Mode error */
+.onboard-mode-error {
+  font-size: 0.8125rem;
+  color: var(--red-light);
+  text-align: center;
+}
+
+.onboard-mode-error.hidden {
+  display: none;
+}
+
+/* Continue CTA on completion screen */
+.onboard-complete-continue {
+  width: 100%;
+  max-width: 320px;
+  height: 52px;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   10. BOTTOM NAVIGATION BAR
+   Sticky at bottom. Back | Step indicator | Continue
+═══════════════════════════════════════════════════════════════════════════ */
+
+.onboard-bottom-nav {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-overlay);
+  background: rgba(12, 12, 16, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border);
+  padding: var(--sp-4) var(--sp-8);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.onboard-nav-back {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 42px;
+  padding: 0 var(--sp-4);
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    color var(--ease),
+    opacity var(--ease);
+}
+
+.onboard-nav-back:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--border-3);
+  color: var(--text);
+}
+
+.onboard-nav-back:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Centre: step x of 5 */
+.onboard-nav-step-indicator {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.onboard-nav-step-indicator strong {
+  color: var(--text-2);
+}
+
+.onboard-nav-continue {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 42px;
+  padding: 0 var(--sp-6);
+  background: var(--gold);
+  border: 1px solid var(--gold);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bg);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    box-shadow var(--ease),
+    opacity var(--ease),
+    transform var(--ease);
+  letter-spacing: 0.01em;
+}
+
+.onboard-nav-continue:hover:not(:disabled) {
+  background: var(--gold-light);
+  border-color: var(--gold-light);
+  box-shadow: var(--shadow-gold);
+}
+
+.onboard-nav-continue:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.onboard-nav-continue:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Loading state on continue */
+.onboard-nav-continue.loading {
+  pointer-events: none;
+}
+
+.onboard-nav-continue.loading::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(12, 12, 16, 0.3);
+  border-top-color: var(--bg);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  margin-left: var(--sp-2);
+}
+
+/* Step error toast (inline, above nav) */
+.onboard-step-error {
+  font-size: 0.8125rem;
+  color: var(--red-light);
+  background: var(--red-dim);
+  border: 1px solid var(--red-border);
+  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-4);
+  text-align: center;
+  display: none;
+  animation: fade-up 0.2s ease;
+}
+
+.onboard-step-error.visible {
+  display: block;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   11. RESPONSIVE
+═══════════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 900px) {
+  .onboard-topbar {
+    padding: 0 var(--sp-5);
+  }
+
+  .onboard-step-labels {
+    display: none;
+  }
+
+  .onboard-resp-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .onboard-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .onboard-topbar {
+    padding: 0 var(--sp-4);
+    height: 54px;
+  }
+
+  .onboard-brand-name {
+    display: none;
+  }
+
+  .onboard-card {
+    padding: var(--sp-5);
+  }
+
+  .onboard-content {
+    padding: 0 var(--sp-4);
+  }
+
+  .onboard-bottom-nav {
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  .onboard-field-row-2,
+  .onboard-field-row-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .onboard-resp-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .onboard-priority-grid,
+  .onboard-notif-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .onboard-select-row {
+    grid-template-columns: 1fr;
+  }
+
+  .onboard-step-title {
+    font-size: 1.375rem;
+  }
+
+  .onboard-nav-step-indicator {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .onboard-resp-grid {
+    grid-template-columns: 1fr;
+  }
+}

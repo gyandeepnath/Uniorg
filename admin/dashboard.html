@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>UniOrg — Admin Panel</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Epilogue:wght@400;500;600&family=Geist+Mono&display=swap" rel="stylesheet" />
+
+  <!-- Admin styles -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <div class="admin-shell" id="admin-shell" role="main">
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         SIDEBAR
+    ═══════════════════════════════════════════════════════════════════ -->
+    <nav class="admin-sidebar" aria-label="Admin navigation">
+
+      <!-- Logo -->
+      <div class="admin-sidebar-logo">
+        <svg class="admin-sidebar-logo-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <polygon points="16,2 30,16 16,30 2,16"
+            stroke="currentColor" stroke-width="1.5" fill="none"/>
+          <polygon points="16,8 24,16 16,24 8,16"
+            stroke="currentColor" stroke-width="1" fill="none" opacity="0.5"/>
+          <circle cx="16" cy="16" r="2.5" fill="currentColor"/>
+        </svg>
+        <div>
+          <div class="admin-sidebar-logo-text">UniOrg</div>
+        </div>
+        <span class="admin-sidebar-logo-badge">ADMIN</span>
+      </div>
+
+      <!-- Navigation -->
+      <div class="admin-sidebar-section">
+        <div class="admin-sidebar-section-label">Overview</div>
+
+        <button class="admin-nav-btn active" data-view="overview" id="nav-overview">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+            <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+          </svg>
+          Overview
+        </button>
+
+        <button class="admin-nav-btn" data-view="institutions" id="nav-institutions">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+          Institutions
+          <span class="admin-nav-badge" id="pending-institutions-badge" style="display:none">0</span>
+        </button>
+
+        <button class="admin-nav-btn" data-view="users" id="nav-users">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 00-3-3.87"/>
+            <path d="M16 3.13a4 4 0 010 7.75"/>
+          </svg>
+          Users
+        </button>
+
+        <button class="admin-nav-btn" data-view="api-usage" id="nav-api-usage">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+          API Usage
+        </button>
+      </div>
+
+      <div class="admin-sidebar-section">
+        <div class="admin-sidebar-section-label">Control</div>
+
+        <button class="admin-nav-btn" data-view="admins" id="nav-admins">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          Admins
+        </button>
+
+        <button class="admin-nav-btn" data-view="flags" id="nav-flags">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"/>
+            <path d="M4 14L4 3l8 3 8-3v11l-8 3z"/>
+          </svg>
+          Feature Flags
+        </button>
+
+        <button class="admin-nav-btn" data-view="audit" id="nav-audit">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+          Audit Trail
+        </button>
+      </div>
+
+      <!-- Bottom: user info + logout -->
+      <div class="admin-sidebar-bottom">
+        <div class="admin-user-info">
+          <div class="admin-user-avatar" id="admin-avatar-initials">SA</div>
+          <div>
+            <div class="admin-user-name" id="admin-display-name">Super Admin</div>
+            <div class="admin-user-role">Super Admin</div>
+          </div>
+        </div>
+        <button class="btn-ghost btn-full" id="admin-logout-btn" style="font-size:0.82rem;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          Sign Out
+        </button>
+      </div>
+
+    </nav>
+    <!-- end admin-sidebar -->
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         MAIN CONTENT
+    ═══════════════════════════════════════════════════════════════════ -->
+    <div class="admin-main">
+
+      <!-- Top bar -->
+      <div class="admin-topbar">
+        <div class="admin-topbar-title" id="admin-topbar-title">Overview</div>
+        <div class="admin-topbar-actions">
+          <span class="admin-topbar-env" id="admin-env-badge">DEV</span>
+          <button class="btn-ghost" id="admin-refresh-btn" title="Refresh data" aria-label="Refresh data">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"/>
+              <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/>
+            </svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-content">
+
+        <!-- Maintenance mode banner (hidden unless active) -->
+        <div class="admin-maintenance-banner hidden" id="admin-maintenance-banner" role="alert">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          Maintenance mode is active. Regular users see a maintenance message.
+        </div>
+
+        <!-- ════════════════════════════════
+             VIEW: OVERVIEW
+        ════════════════════════════════ -->
+        <div class="admin-view active" id="view-overview">
+
+          <div class="admin-stats-row" id="overview-stats">
+            <div class="admin-stat-card highlight">
+              <div class="admin-stat-label">Institutions</div>
+              <div class="admin-stat-value" id="stat-institutions">—</div>
+              <div class="admin-stat-sub">active</div>
+            </div>
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">Total Users</div>
+              <div class="admin-stat-value" id="stat-users">—</div>
+              <div class="admin-stat-sub">registered</div>
+            </div>
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">Pending Approvals</div>
+              <div class="admin-stat-value" id="stat-pending">—</div>
+              <div class="admin-stat-sub">awaiting review</div>
+            </div>
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">API Calls Today</div>
+              <div class="admin-stat-value" id="stat-api-today">—</div>
+              <div class="admin-stat-sub">across all users</div>
+            </div>
+          </div>
+
+          <!-- Pending institution registrations -->
+          <div class="admin-section-header">
+            <div class="admin-section-title">Pending Institution Registrations</div>
+            <div class="admin-section-actions">
+              <button class="btn-ghost" id="overview-view-all-btn" style="font-size:0.82rem;">
+                View all
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="overview-pending-table" aria-label="Pending institution registrations">
+              <thead>
+                <tr>
+                  <th>Institution</th>
+                  <th>Admin</th>
+                  <th>Email Domain</th>
+                  <th>Submitted</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="overview-pending-tbody">
+                <tr><td colspan="5" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+        <!-- end view-overview -->
+
+        <!-- ════════════════════════════════
+             VIEW: INSTITUTIONS
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-institutions">
+
+          <div class="admin-filter-bar">
+            <div class="admin-search-wrap">
+              <svg class="admin-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input
+                class="admin-search-input"
+                type="search"
+                id="institutions-search"
+                placeholder="Search institutions…"
+                aria-label="Search institutions"
+              />
+            </div>
+            <select class="admin-filter-select" id="institutions-status-filter" aria-label="Filter by status">
+              <option value="">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="institutions-table" aria-label="All institutions">
+              <thead>
+                <tr>
+                  <th>Institution</th>
+                  <th>Domain</th>
+                  <th>Users</th>
+                  <th>Mode</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="institutions-tbody">
+                <tr><td colspan="7" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+        <!-- end view-institutions -->
+
+        <!-- ════════════════════════════════
+             VIEW: USERS
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-users">
+
+          <div class="admin-filter-bar">
+            <div class="admin-search-wrap">
+              <svg class="admin-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input
+                class="admin-search-input"
+                type="search"
+                id="users-search"
+                placeholder="Search users by name or email…"
+                aria-label="Search users"
+              />
+            </div>
+            <select class="admin-filter-select" id="users-institution-filter" aria-label="Filter by institution">
+              <option value="">All institutions</option>
+            </select>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="users-table" aria-label="All users">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Institution</th>
+                  <th>Department</th>
+                  <th>Mode</th>
+                  <th>Joined</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody">
+                <tr><td colspan="7" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+        <!-- end view-users -->
+
+        <!-- ════════════════════════════════
+             VIEW: API USAGE
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-api-usage">
+
+          <div class="admin-stats-row" style="grid-template-columns: repeat(3,1fr)">
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">Today</div>
+              <div class="admin-stat-value" id="api-stat-today">—</div>
+              <div class="admin-stat-sub">API calls</div>
+            </div>
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">This Month</div>
+              <div class="admin-stat-value" id="api-stat-month">—</div>
+              <div class="admin-stat-sub">API calls</div>
+            </div>
+            <div class="admin-stat-card">
+              <div class="admin-stat-label">Top Institution</div>
+              <div class="admin-stat-value" style="font-size:1.1rem" id="api-stat-top">—</div>
+              <div class="admin-stat-sub">by volume</div>
+            </div>
+          </div>
+
+          <div class="admin-section-header">
+            <div class="admin-section-title">Usage by Institution</div>
+            <div class="admin-section-actions">
+              <button class="btn-ghost" id="export-api-usage-btn" style="font-size:0.82rem;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="api-usage-table" aria-label="API usage by institution">
+              <thead>
+                <tr>
+                  <th>Institution</th>
+                  <th>Users</th>
+                  <th>Today</th>
+                  <th>This Month</th>
+                  <th>All Time</th>
+                  <th>Mode</th>
+                </tr>
+              </thead>
+              <tbody id="api-usage-tbody">
+                <tr><td colspan="6" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+        <!-- end view-api-usage -->
+
+        <!-- ════════════════════════════════
+             VIEW: ADMINS
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-admins">
+
+          <div class="admin-section-header">
+            <div class="admin-section-title">Super Admins</div>
+            <div class="admin-section-actions">
+              <button class="btn-primary" id="add-admin-btn" style="font-size:0.82rem; height:34px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"/>
+                  <line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                Add Admin
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="admins-table" aria-label="Super admins">
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Added</th>
+                  <th>Added By</th>
+                  <th>Last Login</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admins-tbody">
+                <tr><td colspan="5" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div style="font-size: 0.78rem; color: var(--muted); margin-top: 8px; line-height: 1.5;">
+            A minimum of one Super Admin must always exist. The last admin cannot be removed.
+          </div>
+
+        </div>
+        <!-- end view-admins -->
+
+        <!-- ════════════════════════════════
+             VIEW: FEATURE FLAGS
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-flags">
+
+          <div class="admin-section-header">
+            <div class="admin-section-title">Feature Flags</div>
+            <div class="admin-section-actions">
+              <button class="btn-primary" id="save-flags-btn" style="font-size:0.82rem; height:34px;">
+                Save Changes
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-table-wrap" style="padding: 0 var(--sp-6)">
+
+            <!-- Maintenance mode -->
+            <div class="admin-flag-row">
+              <div class="admin-flag-info">
+                <div class="admin-flag-name">Maintenance Mode</div>
+                <div class="admin-flag-desc">
+                  Shows a maintenance message to all regular users. Admin access unaffected.
+                </div>
+              </div>
+              <label class="admin-toggle">
+                <input type="checkbox" id="flag-maintenance" />
+                <span class="admin-toggle-slider"></span>
+              </label>
+            </div>
+
+            <!-- Realtime sync -->
+            <div class="admin-flag-row">
+              <div class="admin-flag-info">
+                <div class="admin-flag-name">Realtime Sync</div>
+                <div class="admin-flag-desc">
+                  Supabase WebSocket subscription for shared task updates.
+                </div>
+              </div>
+              <label class="admin-toggle">
+                <input type="checkbox" id="flag-realtime" />
+                <span class="admin-toggle-slider"></span>
+              </label>
+            </div>
+
+            <!-- AI loop -->
+            <div class="admin-flag-row">
+              <div class="admin-flag-info">
+                <div class="admin-flag-name">AI Conflict Detection Loop</div>
+                <div class="admin-flag-desc">
+                  Runs conflict / overload check after every task save. Uses API credits.
+                </div>
+              </div>
+              <label class="admin-toggle">
+                <input type="checkbox" id="flag-ai-loop" />
+                <span class="admin-toggle-slider"></span>
+              </label>
+            </div>
+
+            <!-- Vision fallback -->
+            <div class="admin-flag-row">
+              <div class="admin-flag-info">
+                <div class="admin-flag-name">Vision Fallback</div>
+                <div class="admin-flag-desc">
+                  Auto-switch scanned PDFs to Claude vision mode when text extraction is thin.
+                </div>
+              </div>
+              <label class="admin-toggle">
+                <input type="checkbox" id="flag-vision" />
+                <span class="admin-toggle-slider"></span>
+              </label>
+            </div>
+
+            <!-- Push notifications -->
+            <div class="admin-flag-row">
+              <div class="admin-flag-info">
+                <div class="admin-flag-name">Push Notifications</div>
+                <div class="admin-flag-desc">
+                  PWA push notifications. Requires VAPID key setup and user opt-in.
+                </div>
+              </div>
+              <label class="admin-toggle">
+                <input type="checkbox" id="flag-push" />
+                <span class="admin-toggle-slider"></span>
+              </label>
+            </div>
+
+          </div>
+
+        </div>
+        <!-- end view-flags -->
+
+        <!-- ════════════════════════════════
+             VIEW: AUDIT TRAIL
+        ════════════════════════════════ -->
+        <div class="admin-view" id="view-audit">
+
+          <div class="admin-filter-bar">
+            <div class="admin-search-wrap">
+              <svg class="admin-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input
+                class="admin-search-input"
+                type="search"
+                id="audit-search"
+                placeholder="Search audit trail…"
+                aria-label="Search audit trail"
+              />
+            </div>
+            <button class="btn-ghost" id="export-audit-btn" style="font-size:0.82rem;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Export JSON
+            </button>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="admin-table" id="audit-table" aria-label="Admin audit trail">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Admin</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <tr><td colspan="5" class="admin-table-empty">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div style="text-align:center; margin-top: var(--sp-5);">
+            <button class="btn-ghost" id="audit-load-more-btn" style="font-size:0.82rem;">
+              Load more
+            </button>
+          </div>
+
+        </div>
+        <!-- end view-audit -->
+
+      </div>
+      <!-- end admin-content -->
+
+    </div>
+    <!-- end admin-main -->
+
+  </div>
+  <!-- end admin-shell -->
+
+  <!-- ══════════════════════════════════════════════════════════════════
+       MODALS
+  ═══════════════════════════════════════════════════════════════════ -->
+
+  <!-- Approve/Reject institution modal -->
+  <div class="admin-modal-backdrop" id="modal-institution-review" role="dialog" aria-modal="true" aria-label="Review institution">
+    <div class="admin-modal">
+      <div class="admin-modal-header">
+        <div class="admin-modal-title" id="modal-institution-review-title">Review Institution</div>
+        <button class="admin-modal-close-btn" data-modal="modal-institution-review" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="admin-modal-body" id="modal-institution-review-body"></div>
+      <div class="admin-modal-footer">
+        <button class="btn-danger" id="modal-reject-btn">Reject</button>
+        <button class="btn-ghost"  data-modal="modal-institution-review">Cancel</button>
+        <button class="btn-primary" id="modal-approve-btn">Approve</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Remove admin modal -->
+  <div class="admin-modal-backdrop" id="modal-admin-manage" role="dialog" aria-modal="true" aria-label="Manage admin">
+    <div class="admin-modal">
+      <div class="admin-modal-header">
+        <div class="admin-modal-title" id="modal-admin-title">Add Super Admin</div>
+        <button class="admin-modal-close-btn" data-modal="modal-admin-manage" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="admin-modal-body">
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="new-admin-username">Username</label>
+          <input class="admin-field" type="text" id="new-admin-username" placeholder="New admin username" autocomplete="off" />
+        </div>
+        <div class="admin-field-group">
+          <label class="admin-field-label" for="new-admin-password">Temporary Password</label>
+          <input class="admin-field" type="password" id="new-admin-password" placeholder="Set a temporary password" autocomplete="new-password" />
+          <div class="admin-field-error-msg hidden" id="new-admin-err"></div>
+        </div>
+      </div>
+      <div class="admin-modal-footer">
+        <button class="btn-ghost" data-modal="modal-admin-manage">Cancel</button>
+        <button class="btn-primary" id="modal-add-admin-submit">Add Admin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Danger: wipe data (requires double confirmation) -->
+  <div class="admin-modal-backdrop" id="modal-danger" role="dialog" aria-modal="true" aria-label="Dangerous action confirmation">
+    <div class="admin-modal">
+      <div class="admin-modal-header">
+        <div class="admin-modal-title" id="modal-danger-title">Confirm Dangerous Action</div>
+        <button class="admin-modal-close-btn" data-modal="modal-danger" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="admin-modal-body">
+        <div class="admin-modal-text" id="modal-danger-text"></div>
+        <div>
+          <div class="admin-field-label" style="margin-bottom:6px">
+            Type <strong id="modal-danger-confirm-word" style="color:var(--red-light);font-family:var(--font-mono)"></strong> to confirm
+          </div>
+          <input class="admin-modal-confirm-input" type="text" id="modal-danger-input" placeholder="Type here…" autocomplete="off" />
+        </div>
+      </div>
+      <div class="admin-modal-footer">
+        <button class="btn-ghost" data-modal="modal-danger">Cancel</button>
+        <button class="btn-danger" id="modal-danger-confirm-btn" disabled>Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="admin-toast-container" id="admin-toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Supabase CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
+  <!-- Admin JS -->
+  <script src="admin.js"></script>
+
+</body>
+</html>

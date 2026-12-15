@@ -1,0 +1,293 @@
+<!--
+  UniOrg — pages/manual-entry.html
+  ==================================
+  Injected into #uniorg-app by router.js.
+  All interactivity handled by js/manual-entry.js — no inline scripts here.
+
+  Two entry modes:
+    1. Natural language textarea → AI parse → structured preview → confirm
+    2. Manual form fallback (always available, auto-shown if AI fails)
+
+  Page structure:
+    .me-page
+      .me-page-header        Back button + title
+      .me-page-body          Two-column grid
+        .me-main-col
+          .me-section        Natural language input + AI preview
+          #me-manual-form    Manual form (hidden by default, shown on demand)
+        .me-sidebar-col
+          .me-sidebar-card   Recent tasks (context)
+          .me-sidebar-card   Tips
+-->
+
+<div class="me-page" id="page-manual-entry" role="main">
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       PAGE HEADER
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <header class="me-page-header" role="banner">
+    <button class="me-back-btn" id="me-cancel-btn" type="button" aria-label="Back to dashboard">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+      Dashboard
+    </button>
+    <div class="me-page-title">Add Task</div>
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       PAGE BODY
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="me-page-body">
+
+    <!-- ── Main column ──────────────────────────────────────────────────── -->
+    <div class="me-main-col">
+
+      <!-- Natural Language Input Section -->
+      <div class="me-section">
+        <div class="me-section-title">Describe the task</div>
+
+        <label class="me-raw-label" for="me-raw-input">
+          Type in plain language. UniOrg will parse it automatically.
+        </label>
+
+        <textarea
+          class="me-raw-input"
+          id="me-raw-input"
+          rows="3"
+          placeholder="e.g. Prepare question paper for BOPT 4th Sem by Friday 5pm, Room 204"
+          aria-label="Describe your task in plain language"
+          aria-describedby="me-raw-hint"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="500"
+        ></textarea>
+
+        <div class="me-raw-hint" id="me-raw-hint">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          Press
+          <kbd>Enter</kbd>
+          to parse, or
+          <kbd>Shift+Enter</kbd>
+          for a new line
+        </div>
+
+        <!-- AI parse result / loading / error appears here -->
+        <div id="me-parse-preview" style="display:none" role="status" aria-live="polite"></div>
+
+        <!-- Link to show the manual form -->
+        <button class="me-show-form-link" id="me-show-form-link" type="button">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+            <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+          </svg>
+          Fill in manually instead
+        </button>
+      </div>
+      <!-- end natural language section -->
+
+      <!-- Manual Form (hidden by default, shown if AI fails or user clicks edit) -->
+      <div class="me-section" id="me-manual-form" style="display:none">
+        <div class="me-section-title">Task details</div>
+
+        <!-- Title (full width) -->
+        <div class="me-form-field" style="margin-bottom:var(--sp-4)">
+          <label class="me-form-label" for="me-title">
+            Title <span class="me-field-required">*</span>
+          </label>
+          <input
+            class="me-form-input"
+            type="text"
+            id="me-title"
+            placeholder="What is the task?"
+            autocomplete="off"
+            maxlength="200"
+            aria-required="true"
+          />
+        </div>
+
+        <!-- Type + Priority -->
+        <div class="me-form-grid">
+
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-type">Type</label>
+            <select class="me-form-select" id="me-type" aria-label="Task type">
+              <option value="other">Other</option>
+              <option value="exam">Exam</option>
+              <option value="admin">Admin</option>
+              <option value="teaching">Teaching</option>
+              <option value="class">Class</option>
+              <option value="coordination">Coordination</option>
+              <option value="invigilation">Invigilation</option>
+              <option value="assignment">Assignment</option>
+            </select>
+          </div>
+
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-priority">Priority</label>
+            <select class="me-form-select" id="me-priority" aria-label="Priority level">
+              <option value="medium">◐ Medium</option>
+              <option value="high">● High</option>
+              <option value="low">○ Low</option>
+            </select>
+          </div>
+
+          <!-- Deadline date -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-deadline">Deadline date</label>
+            <input
+              class="me-form-input"
+              type="date"
+              id="me-deadline"
+              aria-label="Deadline date"
+            />
+          </div>
+
+          <!-- Deadline time -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-deadline-time">Deadline time</label>
+            <input
+              class="me-form-input"
+              type="time"
+              id="me-deadline-time"
+              aria-label="Deadline time"
+            />
+          </div>
+
+          <!-- Venue -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-venue">Venue</label>
+            <input
+              class="me-form-input"
+              type="text"
+              id="me-venue"
+              placeholder="Room, hall, online…"
+              autocomplete="off"
+              maxlength="120"
+              aria-label="Venue"
+            />
+          </div>
+
+          <!-- Subject / Course -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-subject">Subject / Course</label>
+            <input
+              class="me-form-input"
+              type="text"
+              id="me-subject"
+              placeholder="e.g. Clinical Optics, BOPT401"
+              autocomplete="off"
+              maxlength="120"
+              aria-label="Subject or course"
+            />
+          </div>
+
+          <!-- Semester -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-semester">Semester</label>
+            <input
+              class="me-form-input"
+              type="text"
+              id="me-semester"
+              placeholder="e.g. 4th Sem, UG-IV"
+              autocomplete="off"
+              maxlength="60"
+              aria-label="Semester"
+            />
+          </div>
+
+          <!-- Involvement -->
+          <div class="me-form-field">
+            <label class="me-form-label" for="me-involvement">My involvement</label>
+            <select class="me-form-select" id="me-involvement" aria-label="Level of involvement">
+              <option value="">— Select —</option>
+              <option value="directly_conducts">Directly conducts</option>
+              <option value="coordinates">Coordinates</option>
+              <option value="invigilates">Invigilates / supervises</option>
+              <option value="awareness">Awareness only</option>
+            </select>
+          </div>
+
+          <!-- Notes (full width) -->
+          <div class="me-form-field full-width">
+            <label class="me-form-label" for="me-notes">Notes</label>
+            <textarea
+              class="me-form-textarea"
+              id="me-notes"
+              rows="3"
+              placeholder="Any additional context or instructions…"
+              maxlength="1000"
+              aria-label="Task notes"
+            ></textarea>
+          </div>
+
+        </div>
+        <!-- end me-form-grid -->
+
+        <!-- Form actions -->
+        <div class="me-form-actions">
+          <button class="btn-primary" id="me-form-submit-btn" type="button">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+            Add Task
+          </button>
+          <button class="btn-ghost" id="me-form-cancel-btn" type="button">Clear</button>
+        </div>
+
+      </div>
+      <!-- end me-manual-form -->
+
+    </div>
+    <!-- end me-main-col -->
+
+    <!-- ── Sidebar ───────────────────────────────────────────────────────── -->
+    <aside class="me-sidebar-col" aria-label="Context sidebar">
+
+      <!-- Recent tasks -->
+      <div class="me-sidebar-card">
+        <div class="me-sidebar-card-title">Recent tasks</div>
+        <div id="me-recent-tasks" aria-label="Recent pending tasks">
+          <div class="me-recent-empty">Loading…</div>
+        </div>
+      </div>
+
+      <!-- Tips -->
+      <div class="me-sidebar-card">
+        <div class="me-sidebar-card-title">What you can type</div>
+
+        <div class="me-tip">
+          Include a date or day for automatic deadline detection.
+          <span class="me-tip-example">Viva for BOPT 6th Sem next Monday 10am</span>
+        </div>
+
+        <div class="me-tip">
+          Mention a room or location for venue tracking.
+          <span class="me-tip-example">Invigilation in Exam Hall B, Friday</span>
+        </div>
+
+        <div class="me-tip">
+          Relative time expressions are understood.
+          <span class="me-tip-example">Submit attendance by end of month</span>
+        </div>
+
+        <div class="me-tip">
+          Subject and course code context helps prioritisation.
+          <span class="me-tip-example">Question paper for MOPT201 by 15 June</span>
+        </div>
+
+      </div>
+      <!-- end tips card -->
+
+    </aside>
+    <!-- end me-sidebar-col -->
+
+  </div>
+  <!-- end me-page-body -->
+
+</div>
+<!-- end .me-page -->

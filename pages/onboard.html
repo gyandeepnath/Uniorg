@@ -1,0 +1,715 @@
+<!--
+  UniOrg — pages/onboard.html
+  ============================
+  5-step profile builder.
+  Injected into #page-onboard by router.js (Session 9).
+  All interactivity handled by js/onboard.js — no inline scripts.
+
+  Structure:
+    .onboard-page
+      .onboard-topbar         Brand | progress bar | step labels | skip
+      .onboard-dots           Morphing step dots
+      .onboard-step-header    Step number + title + subtitle (updated by JS)
+      .onboard-content        Scrollable panels area
+        #onboard-panel-1      Identity
+        #onboard-panel-2      Department & Course
+        #onboard-panel-3      Responsibilities
+        #onboard-panel-4      Preferences
+        #onboard-panel-5      Intelligence
+        #onboard-complete     Completion + mode selection
+      .onboard-bottom-nav     Back | step x of 5 | Continue
+-->
+
+<div class="onboard-page" id="page-onboard" role="main" aria-label="Set up your UniOrg profile">
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       TOP BAR
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <header class="onboard-topbar" role="banner">
+
+    <a href="#" class="onboard-brand" aria-label="UniOrg home">
+      <svg class="onboard-brand-icon" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="28" height="28" rx="6" fill="#13131a"/>
+        <polygon points="14,3 25,14 14,25 3,14" fill="none" stroke="#c9a84c" stroke-width="1.2"/>
+        <polygon points="14,8 20,14 14,20 8,14" fill="#c9a84c" opacity="0.18"/>
+        <circle cx="14" cy="14" r="2.5" fill="#c9a84c"/>
+      </svg>
+      <span class="onboard-brand-name">UniOrg</span>
+    </a>
+
+    <!-- Progress bar + step labels -->
+    <div class="onboard-progress-wrap" role="progressbar" aria-valuenow="20" aria-valuemin="0" aria-valuemax="100" aria-label="Onboarding progress">
+      <div class="onboard-progress-track">
+        <div class="onboard-progress-fill" id="onboard-progress-fill" style="width: 20%"></div>
+      </div>
+      <div class="onboard-step-labels" aria-hidden="true">
+        <span class="onboard-step-label active" data-step="1">Identity</span>
+        <span class="onboard-step-label" data-step="2">Courses</span>
+        <span class="onboard-step-label" data-step="3">Duties</span>
+        <span class="onboard-step-label" data-step="4">Prefs</span>
+        <span class="onboard-step-label" data-step="5">Intel</span>
+      </div>
+    </div>
+
+    <button
+      class="onboard-skip-btn"
+      id="onboard-skip-btn"
+      type="button"
+      aria-label="Skip remaining steps and complete onboarding"
+    >Skip setup</button>
+
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       STEP DOTS
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="onboard-dots" id="onboard-dots" aria-hidden="true">
+    <div class="onboard-dot active" data-dot="1"></div>
+    <div class="onboard-dot upcoming" data-dot="2"></div>
+    <div class="onboard-dot upcoming" data-dot="3"></div>
+    <div class="onboard-dot upcoming" data-dot="4"></div>
+    <div class="onboard-dot upcoming" data-dot="5"></div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       STEP HEADER
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="onboard-step-header" id="onboard-step-header">
+    <div class="onboard-step-number" id="onboard-step-num">Step 1 of 5</div>
+    <h1 class="onboard-step-title" id="onboard-step-title">Tell us who you are</h1>
+    <p class="onboard-step-sub" id="onboard-step-sub">This information helps UniOrg identify your duties in uploaded documents.</p>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       STEP ERROR (shown above bottom nav)
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="onboard-step-error" id="onboard-step-error" role="alert" aria-live="polite"></div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       CONTENT — step panels
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="onboard-content" id="onboard-content">
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         PANEL 1 — Identity
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-panel active" id="onboard-panel-1" role="region" aria-labelledby="onboard-step-title">
+
+      <div class="onboard-card">
+        <div class="onboard-section-label">Basic Details</div>
+
+        <!-- Title + Full name + Employee ID -->
+        <div class="onboard-field-row onboard-field-row-3" style="margin-bottom: var(--sp-4);">
+          <div class="field-group">
+            <label class="field-label" for="ob-title">Title</label>
+            <select class="field onboard-title-select" id="ob-title" name="title" autocomplete="honorific-prefix">
+              <option value="">—</option>
+              <option value="Mr">Mr</option>
+              <option value="Ms">Ms</option>
+              <option value="Mrs">Mrs</option>
+              <option value="Dr">Dr</option>
+              <option value="Prof">Prof</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label required" for="ob-full-name">Full name</label>
+            <input
+              class="field"
+              type="text"
+              id="ob-full-name"
+              name="fullName"
+              placeholder="Gyandeep Nath"
+              autocomplete="name"
+              required
+            />
+            <span class="field-error-msg hidden" id="ob-full-name-err"></span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ob-employee-id">Employee ID</label>
+            <input
+              class="field"
+              type="text"
+              id="ob-employee-id"
+              name="employeeId"
+              placeholder="EMP-001"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+
+        <!-- Email (readonly) + Phone -->
+        <div class="onboard-field-row onboard-field-row-2" style="margin-bottom: var(--sp-4);">
+          <div class="field-group">
+            <label class="field-label" for="ob-email">Email address</label>
+            <input
+              class="field"
+              type="email"
+              id="ob-email"
+              name="email"
+              placeholder="you@adtu.in"
+              autocomplete="email"
+              readonly
+              style="opacity: 0.6; cursor: not-allowed;"
+            />
+            <span class="field-hint">Pre-filled from your account. Not editable.</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ob-phone">Phone number</label>
+            <input
+              class="field"
+              type="tel"
+              id="ob-phone"
+              name="phone"
+              placeholder="+91 98765 43210"
+              autocomplete="tel"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Name aliases card -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Name aliases in documents</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-3);">
+          How does your name appear in university circulars and timetables?
+          UniOrg matches all these forms when extracting tasks.
+        </p>
+
+        <!-- Tag input for aliases -->
+        <div class="onboard-tag-wrap" id="ob-aliases-wrap" role="group" aria-label="Name aliases">
+          <!-- Chips injected here by JS -->
+          <input
+            class="onboard-tag-input"
+            type="text"
+            id="ob-aliases-input"
+            placeholder="G. Nath, Mr. Nath, Gyandeep…"
+            autocomplete="off"
+            aria-label="Add a name alias"
+          />
+        </div>
+        <p class="onboard-tag-hint">Press Enter or comma to add. Backspace to remove last.</p>
+      </div>
+
+    </div>
+    <!-- end panel 1 -->
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         PANEL 2 — Department and Course
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-panel" id="onboard-panel-2" role="region" aria-label="Department and Course">
+
+      <div class="onboard-card">
+        <div class="onboard-section-label">Department & Programme</div>
+
+        <!-- Department -->
+        <div class="field-group" style="margin-bottom: var(--sp-4);">
+          <label class="field-label required" for="ob-department">Department / Faculty</label>
+          <div class="onboard-select-wrap">
+            <select class="field" id="ob-department" name="department" required>
+              <option value="">Select department…</option>
+              <!-- Populated by onboard.js from Supabase -->
+            </select>
+            <div class="onboard-select-loading hidden" id="ob-dept-loading"></div>
+          </div>
+          <span class="field-error-msg hidden" id="ob-department-err"></span>
+        </div>
+
+        <!-- Programme -->
+        <div class="field-group">
+          <label class="field-label required" for="ob-programme">Programme</label>
+          <div class="onboard-select-wrap">
+            <select class="field" id="ob-programme" name="programme" required disabled>
+              <option value="">Select department first…</option>
+            </select>
+            <div class="onboard-select-loading hidden" id="ob-prog-loading"></div>
+          </div>
+          <span class="field-error-msg hidden" id="ob-programme-err"></span>
+        </div>
+      </div>
+
+      <!-- Semesters taught -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Semesters you teach</div>
+        <div class="onboard-semester-grid" id="ob-semesters-grid" role="group" aria-label="Semesters taught">
+          <!-- Semester checkboxes — created by onboard.js or static fallback below -->
+          <label class="onboard-sem-check" data-sem="1st"><input type="checkbox" value="1st" tabindex="-1"/>1st</label>
+          <label class="onboard-sem-check" data-sem="2nd"><input type="checkbox" value="2nd" tabindex="-1"/>2nd</label>
+          <label class="onboard-sem-check" data-sem="3rd"><input type="checkbox" value="3rd" tabindex="-1"/>3rd</label>
+          <label class="onboard-sem-check" data-sem="4th"><input type="checkbox" value="4th" tabindex="-1"/>4th</label>
+          <label class="onboard-sem-check" data-sem="5th"><input type="checkbox" value="5th" tabindex="-1"/>5th</label>
+          <label class="onboard-sem-check" data-sem="6th"><input type="checkbox" value="6th" tabindex="-1"/>6th</label>
+          <label class="onboard-sem-check" data-sem="7th"><input type="checkbox" value="7th" tabindex="-1"/>7th</label>
+          <label class="onboard-sem-check" data-sem="8th"><input type="checkbox" value="8th" tabindex="-1"/>8th</label>
+        </div>
+      </div>
+
+      <!-- Subjects and course codes -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Subjects & Course Codes</div>
+
+        <div class="field-group" style="margin-bottom: var(--sp-5);">
+          <label class="field-label" for="ob-subjects-input">Subjects / courses you teach</label>
+          <div class="onboard-tag-wrap" id="ob-subjects-wrap" role="group" aria-label="Subjects">
+            <input
+              class="onboard-tag-input"
+              type="text"
+              id="ob-subjects-input"
+              placeholder="Clinical Optics, Contact Lens…"
+              autocomplete="off"
+              aria-label="Add a subject"
+            />
+          </div>
+          <p class="onboard-tag-hint">Press Enter or comma to add each subject.</p>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="ob-codes-input">Course codes</label>
+          <div class="onboard-tag-wrap" id="ob-codes-wrap" role="group" aria-label="Course codes">
+            <input
+              class="onboard-tag-input"
+              type="text"
+              id="ob-codes-input"
+              placeholder="BOPT401, MOPT201…"
+              autocomplete="off"
+              aria-label="Add a course code"
+            />
+          </div>
+          <p class="onboard-tag-hint">Press Enter or comma to add each code.</p>
+        </div>
+      </div>
+
+    </div>
+    <!-- end panel 2 -->
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         PANEL 3 — Responsibilities
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-panel" id="onboard-panel-3" role="region" aria-label="Responsibilities">
+
+      <div class="onboard-card">
+        <div class="onboard-resp-header">
+          <div class="onboard-section-label" style="margin-bottom: 0; flex: 1;">
+            Your responsibilities
+          </div>
+          <span class="onboard-resp-count"><span id="ob-resp-count">0</span> selected</span>
+          <button type="button" class="onboard-resp-toggle" id="ob-resp-select-all">Select all</button>
+        </div>
+
+        <p class="field-hint" style="margin-bottom: var(--sp-4);">
+          Check every role you hold. UniOrg extracts only the tasks relevant to your selected responsibilities — nothing irrelevant.
+        </p>
+        <span class="field-error-msg hidden" id="ob-resp-err"></span>
+
+        <div class="onboard-resp-grid" id="ob-resp-grid" role="group" aria-label="Responsibilities checkboxes">
+
+          <label class="onboard-resp-item" data-key="teaching">
+            <input type="checkbox" name="responsibilities" value="teaching" tabindex="-1" />
+            <span class="onboard-resp-label">Teaching</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="examinationDuty">
+            <input type="checkbox" name="responsibilities" value="examinationDuty" tabindex="-1" />
+            <span class="onboard-resp-label">Examination duty</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="invigilation">
+            <input type="checkbox" name="responsibilities" value="invigilation" tabindex="-1" />
+            <span class="onboard-resp-label">Invigilation</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="administrativeWork">
+            <input type="checkbox" name="responsibilities" value="administrativeWork" tabindex="-1" />
+            <span class="onboard-resp-label">Administrative work</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="coordination">
+            <input type="checkbox" name="responsibilities" value="coordination" tabindex="-1" />
+            <span class="onboard-resp-label">Coordination</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="studentManagement">
+            <input type="checkbox" name="responsibilities" value="studentManagement" tabindex="-1" />
+            <span class="onboard-resp-label">Student management</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="mentorship">
+            <input type="checkbox" name="responsibilities" value="mentorship" tabindex="-1" />
+            <span class="onboard-resp-label">Mentorship</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="crossDepartmental">
+            <input type="checkbox" name="responsibilities" value="crossDepartmental" tabindex="-1" />
+            <span class="onboard-resp-label">Cross-departmental work</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="syllabusManagement">
+            <input type="checkbox" name="responsibilities" value="syllabusManagement" tabindex="-1" />
+            <span class="onboard-resp-label">Syllabus management</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="batchManagement">
+            <input type="checkbox" name="responsibilities" value="batchManagement" tabindex="-1" />
+            <span class="onboard-resp-label">Batch management</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="classManagement">
+            <input type="checkbox" name="responsibilities" value="classManagement" tabindex="-1" />
+            <span class="onboard-resp-label">Class management</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="internalMarks">
+            <input type="checkbox" name="responsibilities" value="internalMarks" tabindex="-1" />
+            <span class="onboard-resp-label">Internal marks</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="attendance">
+            <input type="checkbox" name="responsibilities" value="attendance" tabindex="-1" />
+            <span class="onboard-resp-label">Attendance</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="vivaConducting">
+            <input type="checkbox" name="responsibilities" value="vivaConducting" tabindex="-1" />
+            <span class="onboard-resp-label">Viva conducting</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="practicalSupervision">
+            <input type="checkbox" name="responsibilities" value="practicalSupervision" tabindex="-1" />
+            <span class="onboard-resp-label">Practical supervision</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="questionPaperSetting">
+            <input type="checkbox" name="responsibilities" value="questionPaperSetting" tabindex="-1" />
+            <span class="onboard-resp-label">Question paper setting</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="resultCompilation">
+            <input type="checkbox" name="responsibilities" value="resultCompilation" tabindex="-1" />
+            <span class="onboard-resp-label">Result compilation</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="externalExaminerHosting">
+            <input type="checkbox" name="responsibilities" value="externalExaminerHosting" tabindex="-1" />
+            <span class="onboard-resp-label">External examiner hosting</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="feeCollectionDuty">
+            <input type="checkbox" name="responsibilities" value="feeCollectionDuty" tabindex="-1" />
+            <span class="onboard-resp-label">Fee collection duty</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="timetableCoordination">
+            <input type="checkbox" name="responsibilities" value="timetableCoordination" tabindex="-1" />
+            <span class="onboard-resp-label">Timetable coordination</span>
+          </label>
+
+          <label class="onboard-resp-item" data-key="committeeMembership">
+            <input type="checkbox" name="responsibilities" value="committeeMembership" tabindex="-1" />
+            <span class="onboard-resp-label">Committee membership</span>
+          </label>
+
+        </div>
+      </div>
+
+    </div>
+    <!-- end panel 3 -->
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         PANEL 4 — Preferences
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-panel" id="onboard-panel-4" role="region" aria-label="Preferences">
+
+      <!-- Task priority order -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Task priority order</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-4);">How should UniOrg sort your tasks on the dashboard?</p>
+
+        <div class="onboard-priority-grid" role="radiogroup" aria-label="Task priority order">
+
+          <div class="onboard-priority-option">
+            <input type="radio" name="taskPriorityOrder" id="prio-deadline" value="deadline" checked />
+            <label class="onboard-priority-card" for="prio-deadline">
+              <span class="onboard-priority-icon">📅</span>
+              <span class="onboard-priority-name">By deadline</span>
+              <span class="onboard-priority-desc">Nearest due date first</span>
+            </label>
+          </div>
+
+          <div class="onboard-priority-option">
+            <input type="radio" name="taskPriorityOrder" id="prio-urgency" value="urgency" />
+            <label class="onboard-priority-card" for="prio-urgency">
+              <span class="onboard-priority-icon">🔥</span>
+              <span class="onboard-priority-name">By urgency</span>
+              <span class="onboard-priority-desc">High-impact items first</span>
+            </label>
+          </div>
+
+          <div class="onboard-priority-option">
+            <input type="radio" name="taskPriorityOrder" id="prio-type" value="type" />
+            <label class="onboard-priority-card" for="prio-type">
+              <span class="onboard-priority-icon">🗂️</span>
+              <span class="onboard-priority-name">By type</span>
+              <span class="onboard-priority-desc">Grouped: exams, admin…</span>
+            </label>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Reminder lead time + Cross-dept visibility -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Reminders & Visibility</div>
+
+        <div class="onboard-select-row">
+
+          <div class="field-group">
+            <label class="field-label" for="ob-reminder-lead">Deadline reminder lead time</label>
+            <select class="field" id="ob-reminder-lead" name="reminderLeadTime">
+              <option value="1h">1 hour before</option>
+              <option value="6h">6 hours before</option>
+              <option value="24h" selected>1 day before</option>
+              <option value="48h">2 days before</option>
+              <option value="1w">1 week before</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ob-cross-dept">Default task visibility</label>
+            <select class="field" id="ob-cross-dept" name="crossDeptVisibility">
+              <option value="private">Private — only me</option>
+              <option value="department" selected>Department</option>
+              <option value="programme">Programme</option>
+              <option value="institution">Institution-wide</option>
+            </select>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Notification preferences -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Notification preferences</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-4);">How would you like to receive deadline reminders and task alerts?</p>
+
+        <div class="onboard-notif-grid" role="group" aria-label="Notification preferences">
+
+          <div class="onboard-notif-option">
+            <input type="checkbox" id="notif-email" name="notifEmail" checked />
+            <label class="onboard-notif-card" for="notif-email">
+              <span class="onboard-notif-icon">📧</span>
+              <span class="onboard-notif-name">Email</span>
+            </label>
+          </div>
+
+          <div class="onboard-notif-option">
+            <input type="checkbox" id="notif-push" name="notifPush" />
+            <label class="onboard-notif-card" for="notif-push">
+              <span class="onboard-notif-icon">🔔</span>
+              <span class="onboard-notif-name">Push</span>
+            </label>
+          </div>
+
+          <div class="onboard-notif-option">
+            <input type="checkbox" id="notif-inapp" name="notifInApp" checked />
+            <label class="onboard-notif-card" for="notif-inapp">
+              <span class="onboard-notif-icon">💬</span>
+              <span class="onboard-notif-name">In-app</span>
+            </label>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+    <!-- end panel 4 -->
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         PANEL 5 — Intelligence
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-panel" id="onboard-panel-5" role="region" aria-label="Intelligence context">
+
+      <!-- Weekly rhythm -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Your weekly rhythm</div>
+        <p class="onboard-rhythm-hint">"Mondays are light. Tuesdays have back-to-back labs. Thursdays are exam-heavy."</p>
+        <div class="field-group">
+          <label class="field-label" for="ob-weekly-rhythm">Describe your typical week</label>
+          <textarea
+            class="field"
+            id="ob-weekly-rhythm"
+            name="weeklyRhythm"
+            rows="4"
+            placeholder="e.g. Monday morning free, Tuesday–Thursday heavy teaching, Friday admin and paperwork…"
+          ></textarea>
+          <span class="field-hint">UniOrg uses this to flag scheduling conflicts and suggest better timing.</span>
+        </div>
+      </div>
+
+      <!-- Collaborators -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Regular collaborators</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-3);">Names of colleagues you frequently work with. UniOrg detects shared tasks involving them.</p>
+        <div class="onboard-tag-wrap" id="ob-collaborators-wrap" role="group" aria-label="Collaborators">
+          <input
+            class="onboard-tag-input"
+            type="text"
+            id="ob-collaborators-input"
+            placeholder="Dr. Mitali Bhuyan, Prof. Sharma…"
+            autocomplete="off"
+            aria-label="Add a collaborator name"
+          />
+        </div>
+        <p class="onboard-tag-hint">Press Enter or comma to add each name.</p>
+      </div>
+
+      <!-- Recurring tasks -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Recurring every semester</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-3);">Tasks that happen every semester or year — UniOrg can anticipate them in advance.</p>
+        <div class="onboard-tag-wrap" id="ob-recurring-wrap" role="group" aria-label="Recurring tasks">
+          <input
+            class="onboard-tag-input"
+            type="text"
+            id="ob-recurring-input"
+            placeholder="Sessional exams, Admit card collection…"
+            autocomplete="off"
+            aria-label="Add a recurring task"
+          />
+        </div>
+        <p class="onboard-tag-hint">Press Enter or comma to add each recurring item.</p>
+      </div>
+
+      <!-- Additional name aliases (Step 5 extension of Step 1) -->
+      <div class="onboard-card">
+        <div class="onboard-section-label">Additional name aliases</div>
+        <p class="field-hint" style="margin-bottom: var(--sp-3);">Any more name forms found in documents that you didn't add in Step 1.</p>
+        <div class="onboard-tag-wrap" id="ob-extra-aliases-wrap" role="group" aria-label="Additional name aliases">
+          <input
+            class="onboard-tag-input"
+            type="text"
+            id="ob-extra-aliases-input"
+            placeholder="GN, Nath G., Dr G Nath…"
+            autocomplete="off"
+            aria-label="Add an additional alias"
+          />
+        </div>
+        <p class="onboard-tag-hint">These combine with aliases from Step 1 for document extraction.</p>
+      </div>
+
+    </div>
+    <!-- end panel 5 -->
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         COMPLETION SCREEN
+    ─────────────────────────────────────────────────────────────────────── -->
+    <div class="onboard-complete" id="onboard-complete" role="region" aria-label="Profile complete">
+
+      <div class="onboard-complete-icon" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#c9a84c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+      </div>
+
+      <h2 class="onboard-complete-title">Profile complete!</h2>
+      <p class="onboard-complete-sub">Your UniOrg profile is set up. One last step — choose how you want to use UniOrg.</p>
+
+      <!-- Profile preview card -->
+      <div class="onboard-profile-preview">
+        <div class="onboard-preview-avatar" id="ob-preview-avatar">?</div>
+        <div class="onboard-preview-info">
+          <div class="onboard-preview-name" id="ob-preview-name">—</div>
+          <div class="onboard-preview-role" id="ob-preview-role">—</div>
+          <div class="onboard-preview-badges" id="ob-preview-badges"></div>
+        </div>
+      </div>
+
+      <!-- Mode selection heading -->
+      <p class="onboard-mode-heading">Choose your operating mode</p>
+
+      <!-- Mode cards -->
+      <div class="onboard-mode-grid" role="radiogroup" aria-label="Operating mode">
+
+        <div class="onboard-mode-option">
+          <input type="radio" name="onboardMode" id="mode-personal" value="personal" checked />
+          <label class="onboard-mode-card" for="mode-personal">
+            <span class="onboard-mode-icon">🖥️</span>
+            <span class="onboard-mode-name">Personal Mode</span>
+            <span class="onboard-mode-desc">Your API key stays on your device. Full offline support. Best for solo use.</span>
+          </label>
+        </div>
+
+        <div class="onboard-mode-option">
+          <input type="radio" name="onboardMode" id="mode-team-individual" value="team_individual" />
+          <label class="onboard-mode-card" for="mode-team-individual">
+            <span class="onboard-mode-icon">👥</span>
+            <span class="onboard-mode-name">Team — Individual Keys</span>
+            <span class="onboard-mode-desc">Each person uses their own API key. Real-time task sharing across the team.</span>
+          </label>
+        </div>
+
+        <div class="onboard-mode-option" id="mode-shared-option">
+          <input type="radio" name="onboardMode" id="mode-team-shared" value="team_shared" />
+          <label class="onboard-mode-card" for="mode-team-shared">
+            <span class="onboard-mode-icon">🏛️</span>
+            <span class="onboard-mode-name">Team — Shared Key</span>
+            <span class="onboard-mode-desc">Institution pays centrally. Admin controls usage and caps per user.</span>
+          </label>
+        </div>
+
+      </div>
+
+      <span class="onboard-mode-error hidden" id="ob-mode-error">Please choose an operating mode to continue.</span>
+
+      <!-- Continue CTA -->
+      <button
+        type="button"
+        class="btn-primary onboard-complete-continue"
+        id="ob-complete-continue"
+        aria-label="Continue to API setup"
+      >
+        Continue to API Setup →
+      </button>
+
+    </div>
+    <!-- end completion screen -->
+
+  </div>
+  <!-- end .onboard-content -->
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       BOTTOM NAVIGATION
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <nav class="onboard-bottom-nav" id="onboard-bottom-nav" aria-label="Onboarding navigation">
+
+    <button
+      type="button"
+      class="onboard-nav-back"
+      id="onboard-back-btn"
+      disabled
+      aria-label="Go to previous step"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 12H5M12 19l-7-7 7-7"/>
+      </svg>
+      Back
+    </button>
+
+    <span class="onboard-nav-step-indicator" id="onboard-nav-indicator" aria-hidden="true">
+      Step <strong>1</strong> of 5
+    </span>
+
+    <button
+      type="button"
+      class="onboard-nav-continue"
+      id="onboard-continue-btn"
+      aria-label="Continue to next step"
+    >
+      Continue
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14M12 5l7 7-7 7"/>
+      </svg>
+    </button>
+
+  </nav>
+
+</div>
+<!-- end .onboard-page -->

@@ -1,0 +1,345 @@
+<!--
+  UniOrg — pages/api-setup.html
+  ==============================
+  Shown after onboarding is complete.
+  Adapts content based on operating mode stored in UniOrg.profile.mode:
+
+    personal        → Paste Anthropic key; stored only in localStorage.
+    team_individual → Paste Anthropic key; encrypted and stored in Supabase.
+    team_shared     → Institution provides key; no entry needed.
+
+  Injected into #uniorg-app by router.js (Session 9).
+  All interactivity handled by js/api-setup.js — no inline scripts.
+
+  Structure:
+    .api-setup-page
+      .api-setup-topbar           Brand + step label + logout
+      .api-setup-main
+        .api-setup-card
+          .api-setup-card-accent  Gold strip
+          .api-setup-card-body
+            [mode badge]
+            [mode intro block]
+            [key input form]        personal + team_individual
+            [shared screen]         team_shared only
+          .api-setup-skip-row     "Set up later" link
+        .api-setup-verifying-overlay  Full-card verifying spinner
+-->
+
+<div class="api-setup-page" id="page-api-setup" role="main" aria-label="Set up your API key">
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       TOP BAR
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <header class="api-setup-topbar" role="banner">
+
+    <a href="#" class="api-setup-brand" aria-label="UniOrg home">
+      <svg class="api-setup-brand-icon" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="28" height="28" rx="6" fill="#13131a"/>
+        <polygon points="14,3 25,14 14,25 3,14" fill="none" stroke="#c9a84c" stroke-width="1.2"/>
+        <polygon points="14,8 20,14 14,20 8,14" fill="#c9a84c" opacity="0.18"/>
+        <circle cx="14" cy="14" r="2.5" fill="#c9a84c"/>
+      </svg>
+      <span class="api-setup-brand-name">UniOrg</span>
+    </a>
+
+    <div class="api-setup-topbar-right">
+      <span class="api-setup-step-label" id="api-setup-step-label" aria-hidden="true">
+        Step: API Setup
+      </span>
+      <button
+        type="button"
+        class="api-setup-logout-btn"
+        id="api-setup-logout-btn"
+        aria-label="Log out of UniOrg"
+      >Log out</button>
+    </div>
+
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       MAIN CONTENT
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <main class="api-setup-main">
+
+    <div class="api-setup-card api-setup-card-relative anim-fade-up">
+
+      <!-- Gold accent strip -->
+      <div class="api-setup-card-accent" aria-hidden="true"></div>
+
+      <!-- ── Card body ───────────────────────────────────────────────────── -->
+      <div class="api-setup-card-body" id="api-setup-card-body">
+
+        <!-- Mode badge — filled by api-setup.js on init -->
+        <div class="api-setup-mode-badge" id="api-setup-mode-badge" aria-live="polite">
+          <span class="api-setup-mode-badge-dot" aria-hidden="true"></span>
+          <span id="api-setup-mode-badge-text">Personal Mode</span>
+        </div>
+
+        <!-- Title & subtitle — updated per mode by api-setup.js -->
+        <h1 class="api-setup-title" id="api-setup-title">
+          Connect your AI engine
+        </h1>
+        <p class="api-setup-subtitle" id="api-setup-subtitle">
+          UniOrg uses Claude to extract tasks from your uploaded documents.
+          Add your Anthropic API key below to enable document intelligence.
+        </p>
+
+        <!-- ── Mode intro block ──────────────────────────────────────────── -->
+        <div class="api-setup-mode-intro" id="api-setup-mode-intro">
+          <div class="api-setup-mode-intro-icon personal" id="api-setup-mode-intro-icon" aria-hidden="true">
+            🔑
+          </div>
+          <div class="api-setup-mode-intro-text">
+            <div class="api-setup-mode-intro-title" id="api-setup-mode-intro-title">
+              Your key, your device
+            </div>
+            <div class="api-setup-mode-intro-desc" id="api-setup-mode-intro-desc">
+              Your API key is stored only in this browser.
+              It never leaves your device. You only pay for your own usage.
+            </div>
+          </div>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             KEY ENTRY FORM
+             Shown for: personal + team_individual modes.
+             Hidden for: team_shared mode.
+        ═══════════════════════════════════════════════════════════════ -->
+        <div id="api-setup-key-form">
+
+          <!-- Already saved row — shown when key exists -->
+          <div class="api-setup-saved-row" id="api-setup-saved-row" aria-live="polite">
+            <span class="api-setup-saved-dot" aria-hidden="true"></span>
+            <span>API key saved and verified.</span>
+          </div>
+
+          <!-- Key input field -->
+          <div class="api-setup-field-group">
+            <label class="api-setup-field-label" for="api-key-input">
+              Anthropic API Key
+              <span class="api-setup-field-label-required" aria-label="required">*</span>
+            </label>
+
+            <div class="api-setup-key-wrap">
+              <input
+                class="api-setup-key-input"
+                type="password"
+                id="api-key-input"
+                name="api_key"
+                placeholder="sk-ant-api03-…"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-describedby="api-key-hint api-key-error"
+              />
+              <button
+                type="button"
+                class="api-setup-key-reveal"
+                id="api-key-reveal"
+                aria-label="Show API key"
+                aria-pressed="false"
+              >
+                <!-- Eye icon — toggled by api-setup.js -->
+                <svg id="api-key-eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
+
+            <span class="api-setup-field-error" id="api-key-error" role="alert" aria-live="polite"></span>
+
+            <p class="api-setup-field-hint" id="api-key-hint">
+              Keys start with <code>sk-ant-api03-</code>. Do not share your key with anyone.
+            </p>
+          </div>
+
+          <!-- "Where to find your key" link -->
+          <a
+            href="https://console.anthropic.com/account/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="api-setup-find-key"
+            id="api-setup-find-key"
+            aria-label="Open Anthropic Console to get your API key (opens in new tab)"
+          >
+            <div class="api-setup-find-key-text">
+              <div class="api-setup-find-key-title">Get your API key from Anthropic Console</div>
+              <div class="api-setup-find-key-sub">console.anthropic.com → API Keys</div>
+            </div>
+            <svg class="api-setup-find-key-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </a>
+
+          <!-- Security notes -->
+          <div class="api-setup-divider" aria-hidden="true"></div>
+
+          <div class="api-setup-security" role="note" aria-label="Security information">
+            <div class="api-setup-security-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+              How your key is protected
+            </div>
+            <ul class="api-setup-security-list" id="api-setup-security-list">
+              <!-- Personal mode items — toggled by JS -->
+              <li id="sec-item-1">Stored only in this browser's localStorage. Never sent to any server.</li>
+              <li id="sec-item-2">Cleared automatically when you log out.</li>
+              <li id="sec-item-3">No third party ever sees your key.</li>
+            </ul>
+          </div>
+
+          <!-- Warning note for team_individual mode — hidden by default -->
+          <div class="api-setup-note" id="api-setup-team-note" style="display:none;" role="note">
+            <svg class="api-setup-note-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <div>
+              In Team Mode, your key is encrypted and stored in Supabase so you can use UniOrg on any device.
+              It is never readable in plain text by anyone, including the UniOrg team.
+            </div>
+          </div>
+
+          <!-- Save button -->
+          <button
+            type="button"
+            class="btn-primary api-setup-save-btn"
+            id="api-setup-save-btn"
+            aria-describedby="api-setup-status"
+          >
+            Save &amp; Verify Key
+          </button>
+
+          <!-- Status message (success / error / verifying inline) -->
+          <div
+            class="api-setup-status"
+            id="api-setup-status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span class="api-setup-status-icon" id="api-setup-status-icon" aria-hidden="true"></span>
+            <span id="api-setup-status-text"></span>
+          </div>
+
+          <!-- Clear key button — shown only if key already saved -->
+          <button
+            type="button"
+            class="api-setup-clear-btn"
+            id="api-setup-clear-btn"
+            style="display:none;"
+            aria-label="Remove saved API key"
+          >
+            Remove saved key
+          </button>
+
+          <!-- Usage block — shown after successful save -->
+          <div class="api-setup-usage-block" id="api-setup-usage-block" aria-label="API usage estimate">
+            <div class="api-setup-usage-title">Estimated usage</div>
+            <div class="api-setup-usage-row">
+              <span class="api-setup-usage-label">Model</span>
+              <span class="api-setup-usage-value" id="api-usage-model">claude-sonnet-4-20250514</span>
+            </div>
+            <div class="api-setup-usage-row">
+              <span class="api-setup-usage-label">Per extraction</span>
+              <span class="api-setup-usage-value" id="api-usage-per-extraction">~$0.003–0.01</span>
+            </div>
+            <div class="api-setup-usage-row">
+              <span class="api-setup-usage-label">Typical monthly</span>
+              <span class="api-setup-usage-value" id="api-usage-monthly">~$0.10–0.50</span>
+            </div>
+          </div>
+
+        </div>
+        <!-- end #api-setup-key-form -->
+
+        <!-- ══════════════════════════════════════════════════════════════
+             TEAM SHARED MODE SCREEN
+             Shown only when mode === 'team_shared'
+        ═══════════════════════════════════════════════════════════════ -->
+        <div class="api-setup-shared-screen" id="api-setup-shared-screen" style="display:none;">
+
+          <div class="api-setup-shared-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+          </div>
+
+          <h2 class="api-setup-shared-title">Your institution provides the AI engine</h2>
+
+          <p class="api-setup-shared-desc">
+            You're on the Team Shared plan. Your institution administrator has configured a shared API key.
+            No action is needed from you — document extraction is ready to use.
+          </p>
+
+          <div class="api-setup-security" style="text-align:left; width: 100%;" role="note">
+            <div class="api-setup-security-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+              What this means for you
+            </div>
+            <ul class="api-setup-security-list">
+              <li>Extractions are paid centrally by your institution.</li>
+              <li>Your admin can monitor and cap usage per user.</li>
+              <li>You will be warned when approaching your monthly limit.</li>
+              <li>You never need your own Anthropic account.</li>
+            </ul>
+          </div>
+
+          <!-- Continue button for shared mode -->
+          <button
+            type="button"
+            class="btn-primary"
+            id="api-setup-shared-continue"
+            style="width: 100%;"
+          >
+            Continue to Dashboard →
+          </button>
+
+        </div>
+        <!-- end #api-setup-shared-screen -->
+
+      </div>
+      <!-- end .api-setup-card-body -->
+
+      <!-- Skip / set up later row — hidden in shared mode (not applicable) -->
+      <div class="api-setup-skip-row" id="api-setup-skip-row">
+        <span class="api-setup-skip-text">Not ready to add a key?</span>
+        <button
+          type="button"
+          class="api-setup-skip-btn"
+          id="api-setup-skip-btn"
+          aria-label="Skip API key setup and go to dashboard"
+        >Set up later</button>
+      </div>
+
+      <!-- ── Verifying overlay — shown during key validation ────────────── -->
+      <div
+        class="api-setup-verifying-overlay"
+        id="api-setup-verifying-overlay"
+        role="status"
+        aria-live="polite"
+        aria-label="Verifying API key"
+      >
+        <div class="api-setup-big-spinner" aria-hidden="true"></div>
+        <span class="api-setup-verifying-label" id="api-setup-verifying-label">Verifying key…</span>
+      </div>
+
+    </div>
+    <!-- end .api-setup-card -->
+
+  </main>
+
+</div>
+<!-- end .api-setup-page -->

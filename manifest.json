@@ -1,0 +1,55 @@
+{
+  "name": "UniOrg — University Document Intelligence",
+  "short_name": "UniOrg",
+  "description": "AI-powered document intelligence for university faculty. Extract tasks from PDFs, timetables, and circulars. Works offline.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0c0c10",
+  "theme_color": "#c9a84c",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["education", "productivity", "utilities"],
+
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+
+  "_icons_note": "Place icon-192.png and icon-512.png in assets/icons/ before publishing. Use https://maskable.app or Figma to generate them. The app works without icons but the PWA install prompt will not show.",
+
+  "shortcuts": [
+    {
+      "name": "Add Task",
+      "short_name": "Add Task",
+      "description": "Quickly add a new task in plain language",
+      "url": "/?shortcut=add-task"
+    },
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "View your task dashboard",
+      "url": "/?shortcut=dashboard"
+    },
+    {
+      "name": "Upload Document",
+      "short_name": "Upload",
+      "description": "Upload a document for AI task extraction",
+      "url": "/?shortcut=upload"
+    }
+  ],
+
+  "prefer_related_applications": false,
+  "related_applications": []
+}

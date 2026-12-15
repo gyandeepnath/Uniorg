@@ -1,0 +1,773 @@
+/**
+ * UniOrg — auth.css
+ * ==================
+ * Styles for the auth page: login, signup, forgot password.
+ *
+ * Layout: two-column split
+ *   Left:  brand story + feature list (desktop only)
+ *   Right: form card with tabs
+ *
+ * All values use var(--*) tokens from base.css.
+ * Never hardcode colours here.
+ */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AUTH PAGE SHELL
+═══════════════════════════════════════════════════════════════════════════ */
+
+.auth-page {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LEFT PANEL — Brand story
+═══════════════════════════════════════════════════════════════════════════ */
+
+.auth-left {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--sp-16) var(--sp-10) var(--sp-16) var(--sp-12);
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+/* Animated mesh background on left panel */
+.auth-left::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 60% 60% at 30% 30%, rgba(74, 111, 165, 0.06) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 50% at 70% 75%, rgba(106, 58, 191, 0.04) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+/* Dot grid overlay */
+.auth-left::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* All left panel content sits above pseudo-elements */
+.auth-left > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ── Left brand block ───────────────────────────────────────────────────── */
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-12);
+}
+
+.auth-brand-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.auth-brand-text .brand-name {
+  font-size: 1.5rem;
+}
+
+/* ── Headline ───────────────────────────────────────────────────────────── */
+
+.auth-headline {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.18;
+  margin-bottom: var(--sp-4);
+  max-width: 380px;
+}
+
+.auth-headline em {
+  font-style: normal;
+  color: var(--gold);
+}
+
+.auth-tagline {
+  font-size: 1rem;
+  color: var(--text-2);
+  line-height: 1.6;
+  max-width: 360px;
+  margin-bottom: var(--sp-10);
+}
+
+/* ── Feature list ───────────────────────────────────────────────────────── */
+
+.auth-features {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.auth-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+}
+
+.auth-feature-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--gold-dim);
+  border: 1px solid var(--gold-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 1rem;
+}
+
+.auth-feature-text {
+  padding-top: 2px;
+}
+
+.auth-feature-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 2px;
+  line-height: 1.3;
+}
+
+.auth-feature-desc {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* ── Left footer ────────────────────────────────────────────────────────── */
+
+.auth-left-footer {
+  margin-top: auto;
+  padding-top: var(--sp-10);
+  font-size: 0.75rem;
+  color: var(--muted-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   RIGHT PANEL — Form card
+═══════════════════════════════════════════════════════════════════════════ */
+
+.auth-right {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-8) var(--sp-8);
+  background: var(--bg);
+  position: relative;
+}
+
+/* Subtle radial glow behind the card */
+.auth-right::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(74, 111, 165, 0.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+/* ── Form card ──────────────────────────────────────────────────────────── */
+
+.auth-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+/* Accent top border */
+.auth-card::before {
+  content: '';
+  display: block;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  opacity: 0.5;
+}
+
+.auth-card-inner {
+  padding: var(--sp-8);
+}
+
+/* ── Auth tab bar ───────────────────────────────────────────────────────── */
+
+.auth-tabs {
+  display: flex;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  padding: 3px;
+  gap: 3px;
+  margin-bottom: var(--sp-6);
+}
+
+.auth-tab-btn {
+  flex: 1;
+  height: 36px;
+  border-radius: calc(var(--r-md) - 2px);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  transition:
+    background var(--ease),
+    color var(--ease),
+    box-shadow 0.2s ease;
+}
+
+.auth-tab-btn:hover:not(.active) {
+  color: var(--text-2);
+}
+
+.auth-tab-btn.active {
+  background: var(--surface);
+  color: var(--gold);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── Tab panels ─────────────────────────────────────────────────────────── */
+
+.auth-panel {
+  display: none;
+}
+
+.auth-panel.active {
+  display: block;
+  animation: fade-up 0.25s ease;
+}
+
+/* ── Form heading ───────────────────────────────────────────────────────── */
+
+.auth-form-title {
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: var(--sp-1);
+}
+
+.auth-form-sub {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin-bottom: var(--sp-6);
+  line-height: 1.5;
+}
+
+/* ── Form stack ─────────────────────────────────────────────────────────── */
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* ── Institution detection box ──────────────────────────────────────────── */
+
+.institution-detect {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--green-dim);
+  border: 1px solid var(--green-border);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  color: var(--green-light);
+  transition:
+    opacity var(--ease),
+    transform var(--ease);
+  animation: fade-up 0.2s ease;
+}
+
+.institution-detect.hidden {
+  display: none;
+}
+
+.institution-detect-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.institution-detect-name {
+  font-weight: 600;
+  color: var(--green-light);
+}
+
+.institution-detect-label {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+/* ── Password strength bar ──────────────────────────────────────────────── */
+
+.password-strength {
+  margin-top: var(--sp-2);
+}
+
+.password-strength-track {
+  height: 3px;
+  background: var(--border);
+  border-radius: var(--r-full);
+  overflow: hidden;
+  margin-bottom: var(--sp-2);
+}
+
+.password-strength-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  transition: width 0.3s ease, background 0.3s ease;
+  width: 0%;
+}
+
+.password-strength-fill.weak   { width: 25%; background: var(--red-light); }
+.password-strength-fill.fair   { width: 50%; background: var(--amber-light); }
+.password-strength-fill.good   { width: 75%; background: var(--blue-light); }
+.password-strength-fill.strong { width: 100%; background: var(--green-light); }
+
+.password-strength-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.password-strength-label.weak   { color: var(--red-light); }
+.password-strength-label.fair   { color: var(--amber-light); }
+.password-strength-label.good   { color: var(--blue-light); }
+.password-strength-label.strong { color: var(--green-light); }
+
+/* ── Password input with show/hide toggle ───────────────────────────────── */
+
+.field-password-wrap {
+  position: relative;
+}
+
+.field-password-wrap .field {
+  padding-right: 48px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition: color var(--ease), background var(--ease);
+  background: none;
+  border: none;
+}
+
+.password-toggle:hover {
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+
+/* ── Remember me row ────────────────────────────────────────────────────── */
+
+.auth-remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: -var(--sp-1);
+}
+
+.auth-remember {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.auth-remember input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-3);
+  border-radius: 3px;
+  background: var(--surface-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--ease), border-color var(--ease);
+  position: relative;
+}
+
+.auth-remember input[type="checkbox"]:checked {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.auth-remember input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' viewBox='0 0 10 8'%3E%3Cpath d='M1 4l2.5 2.5L9 1' stroke='%230c0c10' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+}
+
+.auth-remember-label {
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+
+.auth-forgot-link {
+  font-size: 0.875rem;
+  color: var(--gold);
+  text-decoration: none;
+  transition: color var(--ease);
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.auth-forgot-link:hover {
+  color: var(--gold-light);
+  text-decoration: underline;
+}
+
+/* ── Terms checkbox ─────────────────────────────────────────────────────── */
+
+.auth-terms {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.auth-terms input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 2px;
+  transition: background var(--ease), border-color var(--ease);
+  position: relative;
+}
+
+.auth-terms input[type="checkbox"]:checked {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.auth-terms input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='9' viewBox='0 0 12 9'%3E%3Cpath d='M1 4l3.5 3.5L11 1' stroke='%230c0c10' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center no-repeat;
+}
+
+.auth-terms-label {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.auth-terms-label a {
+  color: var(--gold);
+}
+
+/* ── Error banner ───────────────────────────────────────────────────────── */
+
+.auth-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--red-dim);
+  border: 1px solid var(--red-border);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  color: var(--red-light);
+  line-height: 1.5;
+  animation: fade-up 0.2s ease;
+}
+
+.auth-error-banner.hidden {
+  display: none;
+}
+
+/* ── Success message ────────────────────────────────────────────────────── */
+
+.auth-success-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--green-dim);
+  border: 1px solid var(--green-border);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  color: var(--green-light);
+  line-height: 1.5;
+  animation: fade-up 0.2s ease;
+}
+
+.auth-success-msg.hidden {
+  display: none;
+}
+
+/* ── Submit button with loading state ───────────────────────────────────── */
+
+.auth-submit {
+  margin-top: var(--sp-2);
+  height: 48px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ── Divider with text ──────────────────────────────────────────────────── */
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: var(--sp-2) 0;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-divider-text {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* ── SSO buttons ────────────────────────────────────────────────────────── */
+
+.auth-sso-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+
+.auth-sso-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  height: 42px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--ease),
+    border-color var(--ease),
+    color var(--ease);
+}
+
+.auth-sso-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--border-3);
+  color: var(--text);
+}
+
+.auth-sso-icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* ── Card footer link ───────────────────────────────────────────────────── */
+
+.auth-card-footer {
+  padding: var(--sp-4) var(--sp-8);
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.auth-card-footer a,
+.auth-card-footer button {
+  color: var(--gold);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  padding: 0;
+  transition: color var(--ease);
+}
+
+.auth-card-footer a:hover,
+.auth-card-footer button:hover {
+  color: var(--gold-light);
+  text-decoration: underline;
+}
+
+/* ── Forgot password back link ──────────────────────────────────────────── */
+
+.auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  margin-bottom: var(--sp-4);
+  transition: color var(--ease);
+}
+
+.auth-back-link:hover {
+  color: var(--text-2);
+}
+
+/* ── "Coming soon" popover for SSO ─────────────────────────────────────── */
+
+.coming-soon-toast {
+  position: fixed;
+  bottom: var(--sp-6);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface-3);
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-4);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  z-index: var(--z-notif);
+  pointer-events: none;
+  opacity: 0;
+  animation: coming-soon-anim 2.4s ease forwards;
+}
+
+@keyframes coming-soon-anim {
+  0%   { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
+  75%  { opacity: 1; transform: translateX(-50%) translateY(0); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ANIMATED BRAND HERO (left panel)
+   Diamond motif with slow rotation and pulse
+═══════════════════════════════════════════════════════════════════════════ */
+
+.auth-hero-diamond {
+  position: absolute;
+  top: 50%;
+  right: -80px;
+  transform: translateY(-50%);
+  width: 280px;
+  height: 280px;
+  opacity: 0.06;
+  pointer-events: none;
+}
+
+.auth-hero-diamond svg {
+  width: 100%;
+  height: 100%;
+  animation: hero-rotate 40s linear infinite;
+}
+
+@keyframes hero-rotate {
+  to { transform: rotate(360deg); }
+}
+
+/* Second decorative diamond — smaller, offset */
+.auth-hero-diamond-2 {
+  position: absolute;
+  bottom: 10%;
+  left: -40px;
+  width: 160px;
+  height: 160px;
+  opacity: 0.04;
+  pointer-events: none;
+}
+
+.auth-hero-diamond-2 svg {
+  width: 100%;
+  height: 100%;
+  animation: hero-rotate 60s linear infinite reverse;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   RESPONSIVE — collapse to single column on mobile
+═══════════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 900px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-left {
+    display: none;
+  }
+
+  .auth-right {
+    padding: var(--sp-6) var(--sp-4);
+    min-height: 100vh;
+    align-items: flex-start;
+    padding-top: var(--sp-12);
+  }
+
+  .auth-card {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-card-inner {
+    padding: var(--sp-6) var(--sp-5);
+  }
+
+  .auth-sso-row {
+    grid-template-columns: 1fr;
+  }
+}
