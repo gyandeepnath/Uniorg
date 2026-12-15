@@ -618,6 +618,7 @@ If no relevant tasks are found, return an empty array: []`;
     const body = JSON.stringify({
       model:      MODEL,
       max_tokens: MAX_TOK,
+      thinking:   UNIORG_CONFIG.extraction.thinking,
       system:     systemPrompt,
       messages,
     });
@@ -658,7 +659,7 @@ If no relevant tasks are found, return an empty array: []`;
     }
 
     const data = await response.json();
-    return data?.content?.[0]?.text || '';
+    return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   }
 
   /**
@@ -669,18 +670,22 @@ If no relevant tasks are found, return an empty array: []`;
    * @returns {Promise<string>}
    */
   async function _callClaudeViaEdge(messages, systemPrompt) {
-    const userId  = UniOrg.profile.getField('id');
-    const sb      = UNIORG_CONFIG.supabaseKey;
+    // The server works out who is calling from the signed-in session, so the
+    // request carries the session token, not the public key.
+    const client = UniOrg.getSupabase && UniOrg.getSupabase();
+    if (!client) throw new Error('Not connected. Check your internet connection and try again.');
+    const { data: sess } = await client.auth.getSession();
+    const token = sess && sess.session && sess.session.access_token;
+    if (!token) throw new Error('Your session has ended. Please sign in again.');
 
     const response = await fetch(EDGE_EXTRACT_URL, {
       method:  'POST',
       headers: {
         'Content-Type':  'application/json',
-        'Authorization': `Bearer ${sb}`,
+        'Authorization': `Bearer ${token}`,
+        'apikey':        UNIORG_CONFIG.supabaseKey,
       },
       body: JSON.stringify({
-        user_id:       userId,
-        model:         MODEL,
         max_tokens:    MAX_TOK,
         system:        systemPrompt,
         messages,
@@ -693,7 +698,7 @@ If no relevant tasks are found, return an empty array: []`;
     }
 
     const data = await response.json();
-    return data?.text || data?.content?.[0]?.text || '';
+    return data?.text || '';
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -815,6 +820,8 @@ If no relevant tasks are found, return an empty array: []`;
       tags:          _buildTags(raw),
       source:        'extracted',
       confidence:    confidence === 'high' ? 1.0 : confidence === 'medium' ? 0.65 : 0.35,
+      involvement:   ['directly_conducts','coordinates','invigilates','awareness'].indexOf(involvement) !== -1
+                       ? involvement : null,
 
       // Extraction metadata (stored in ai_raw field as JSON)
       ai_raw: JSON.stringify({
@@ -913,7 +920,7 @@ If no relevant tasks are found, return an empty array: []`;
     for (const t of tasks) {
       if (t.confidence !== null && t.confidence <= 0.4) {
         // Low confidence → Review Queue
-        review.push(Object.assign({}, t, { status: 'pending', tags: [...(t.tags || []), 'review-queue'] }));
+        review.push(Object.assign({}, t, { status: 'pending', tags: [...(Array.isArray(t.tags) ? t.tags : []), 'review-queue'] }));
       } else {
         confirmed.push(t);
       }

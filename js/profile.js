@@ -331,6 +331,22 @@
      * Called by auth.js after successful login/signup.
      */
     setAuthUser(user) {
+      if (!user || !user.id) return;
+      // A different account signed in on this device: never carry the previous
+      // person's profile, tasks or API key over to the new account.
+      if (_profile.id && _profile.id !== user.id) {
+        const prevId = _profile.id;
+        _profile = _blankProfile();
+        _saveToStorage(_profile);
+        try {
+          if (window.UniOrg && UniOrg.sync) {
+            if (UniOrg.sync.clearLocalDB) UniOrg.sync.clearLocalDB();
+            if (UniOrg.sync.clearQueue)   UniOrg.sync.clearQueue();
+          }
+          localStorage.removeItem('uniorg_api_key');
+        } catch (_) {}
+        events.emit('profile:user-switched', { from: prevId, to: user.id });
+      }
       this.update({
         id:        user.id,
         email:     user.email,
@@ -343,11 +359,13 @@
      * Mark onboarding complete and set final mode.
      */
     completeOnboarding(mode) {
+      const wasComplete = _profile.onboardingComplete === true;
+      const prevMode    = _profile.mode;
       this.update({
         onboardingComplete: true,
         mode: mode,
       });
-      events.emit('profile:onboarding-complete', { mode });
+      events.emit('profile:onboarding-complete', { mode, prevMode, wasComplete });
     },
 
     /**
@@ -448,6 +466,51 @@
   };
 
   // ══════════════════════════════════════════════════════════════════════════
+  //  SHARED SUPABASE CLIENT
+  //  One client for the whole page. Separate clients each start their own
+  //  auth listener on the same storage key, which races on token refresh and
+  //  on reading the session from a sign-in / password-reset link.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  // What the address bar said when the page opened. Read before supabase-js
+  // starts, because it removes the sign-in details from the address. Used to
+  // open the "choose a new password" form after a reset email, and to show a
+  // clear message when an email link or Google/Microsoft sign-in failed.
+  const landing = (function readLanding() {
+    const out = { type: null, recovery: false, error: null };
+    try {
+      const hash  = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+      const query = new URLSearchParams(window.location.search || '');
+      const get = k => hash.get(k) || query.get(k);
+      out.type = get('type');
+      // ?reset=1 came from the reset emails of earlier versions
+      out.recovery = out.type === 'recovery' || query.get('reset') === '1';
+      const err  = get('error_description') || get('error');
+      const code = get('error_code') || '';
+      if (err) {
+        out.recovery = false;
+        out.error = (code === 'otp_expired' || /expired|invalid/i.test(err))
+          ? 'That email link has expired or was already used. Please request a new one.'
+          : 'Sign-in did not finish: ' + String(err).replace(/\+/g, ' ');
+      }
+    } catch (_) {}
+    return out;
+  })();
+
+  let _sbClient = null;
+
+  function getSupabase() {
+    if (_sbClient) return _sbClient;
+    if (typeof window === 'undefined' || !window.supabase || !window.supabase.createClient) return null;
+    _sbClient = window.supabase.createClient(
+      UNIORG_CONFIG.supabaseUrl,
+      UNIORG_CONFIG.supabaseKey,
+      { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
+    );
+    return _sbClient;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   //  ASSEMBLE GLOBAL NAMESPACE
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -456,6 +519,8 @@
     config:   UNIORG_CONFIG,
     events:   events,
     profile:  profile,
+    getSupabase: getSupabase,
+    landing: landing,
 
     // Placeholders — filled in by subsequent scripts as they load.
     // Listed here so any script can safely check `typeof UniOrg.sync`

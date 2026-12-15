@@ -39,10 +39,7 @@
   function _getSupabase() {
     if (_sb) return _sb;
     if (typeof window !== 'undefined' && window.supabase) {
-      _sb = window.supabase.createClient(
-        UNIORG_CONFIG.supabaseUrl,
-        UNIORG_CONFIG.supabaseKey
-      );
+      _sb = UniOrg.getSupabase();
     }
     return _sb;
   }
@@ -124,6 +121,17 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   function _el(id) { return document.getElementById(id); }
+
+  /**
+   * The address of this app as it is hosted right now (any host, any
+   * sub-folder), used for email-confirmation, password-reset and Google /
+   * Microsoft return links. Add this exact address to Supabase ->
+   * Authentication -> URL Configuration -> Redirect URLs.
+   */
+  function _appUrl() {
+    const path = window.location.pathname.replace(/[^/]*$/, '');
+    return window.location.origin + path;
+  }
 
   function _showError(elId, msg) {
     const el = _el(elId);
@@ -488,13 +496,14 @@
 
       if (error) {
         _setLoading('login-submit', false);
+        const m = (error.message || '').toLowerCase();
+        const code = (error.code || '').toLowerCase();
 
-        // Map Supabase error messages to plain language
-        if (error.message.toLowerCase().includes('invalid login') ||
-            error.message.toLowerCase().includes('invalid credentials') ||
-            error.message.toLowerCase().includes('email not confirmed')) {
-          _showBanner('login-error', 'Incorrect email or password. Please try again.');
-        } else if (error.message.toLowerCase().includes('too many requests')) {
+        if (code === 'email_not_confirmed' || m.includes('email not confirmed')) {
+          _showUnconfirmed(email);
+        } else if (code === 'invalid_credentials' || m.includes('invalid login') || m.includes('invalid credentials')) {
+          _showBanner('login-error', 'Incorrect email or password. Please try again. If you signed up with Google or Microsoft, use that button instead.');
+        } else if (m.includes('too many requests') || error.status === 429) {
           _showBanner('login-error', 'Too many login attempts. Please wait a moment and try again.');
         } else {
           _showBanner('login-error', 'Could not sign in. Please check your details and try again.');
@@ -502,21 +511,15 @@
         return;
       }
 
-      // Success — seed profile
-      if (data?.user) {
-        UniOrg.profile.setAuthUser(data.user);
-      }
-
-      _setLoading('login-submit', false);
-
-      // Check if onboarding is complete
-      const profileComplete = UniOrg.profile.isComplete();
-
-      if (profileComplete) {
-        _go('dashboard');
+      // Success: load the saved profile, then open the right page
+      // (dashboard for a returning user, even on a new device).
+      if (UniOrg.router && UniOrg.router.afterSignIn) {
+        await UniOrg.router.afterSignIn(data && data.user);
       } else {
-        _go('onboard');
+        if (data && data.user) UniOrg.profile.setAuthUser(data.user);
+        _go(UniOrg.profile.isComplete() ? 'dashboard' : 'onboard');
       }
+      _setLoading('login-submit', false);
 
     } catch (err) {
       _setLoading('login-submit', false);
@@ -552,14 +555,15 @@
           // emailRedirectTo must point to the deployed URL, not localhost.
           // window.location.origin resolves to wherever the app is actually hosted
           // (e.g. https://uniorg.netlify.app) so the confirmation link works.
-          emailRedirectTo: window.location.origin + '/index.html',
+          emailRedirectTo: _appUrl(),
         },
       });
 
       if (error) {
         _setLoading('signup-submit', false);
 
-        if (error.message.toLowerCase().includes('already registered') ||
+        if (error.code === 'user_already_exists' ||
+            error.message.toLowerCase().includes('already registered') ||
             error.message.toLowerCase().includes('user already exists')) {
           _showBanner('signup-error', 'An account already exists for this email. Try signing in instead.');
         } else if (error.message.toLowerCase().includes('password')) {
@@ -567,6 +571,14 @@
         } else {
           _showBanner('signup-error', 'Could not create your account right now. Please try again in a moment.');
         }
+        return;
+      }
+
+      // With email confirmation on, Supabase answers a sign-up for an email that
+      // already has an account with a user that has no identities (no error).
+      if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        _setLoading('signup-submit', false);
+        _showBanner('signup-error', 'An account already exists for this email. Try signing in instead, or use Forgot password.');
         return;
       }
 
@@ -602,8 +614,12 @@
         return;
       }
 
-      // Auto-confirmed (dev mode) — go straight to onboarding
-      _go('onboard');
+      // Signed in straight away (email confirmation switched off)
+      if (UniOrg.router && UniOrg.router.afterSignIn) {
+        await UniOrg.router.afterSignIn(data.user);
+      } else {
+        _go('onboard');
+      }
 
     } catch (err) {
       _setLoading('signup-submit', false);
@@ -631,7 +647,7 @@
       if (!sb) throw new Error('Not connected');
 
       const { error } = await sb.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin + '/?reset=1',
+        redirectTo: _appUrl(),
       });
 
       _setLoading('forgot-submit', false);
@@ -683,7 +699,7 @@
       const { error } = await sb.auth.signInWithOAuth({
         provider: providerKey,
         options: {
-          redirectTo: window.location.origin + '/index.html',
+          redirectTo: _appUrl(),
           scopes: provider === 'Google' ? 'email profile' : 'email profile openid',
         },
       });
@@ -709,31 +725,126 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   async function _checkExistingSession() {
+    // While the new-password form is open, the reset link has already signed
+    // the person in; stay here until they save the new password.
+    if (_recoveryMode) return;
     try {
       const sb = _getSupabase();
       if (!sb) return;
 
       const { data: { session } } = await sb.auth.getSession();
 
-      if (session && session.user) {
-        // Restore profile from auth user
-        UniOrg.profile.setAuthUser(session.user);
-
-        // Try to pull latest profile from Supabase
-        if (UniOrg.api && UniOrg.api.userProfile) {
-          await UniOrg.api.userProfile.pull();
-        }
-
-        // Route based on onboarding status
-        if (UniOrg.profile.isComplete()) {
-          _go('dashboard');
+      if (session && session.user && !_recoveryMode) {
+        if (UniOrg.router && UniOrg.router.afterSignIn) {
+          await UniOrg.router.afterSignIn(session.user);
         } else {
-          _go('onboard');
+          UniOrg.profile.setAuthUser(session.user);
+          _go(UniOrg.profile.isComplete() ? 'dashboard' : 'onboard');
         }
       }
     } catch (err) {
-      // Offline or Supabase unavailable — stay on auth page
       console.info('[UniOrg.auth] Session check failed (offline?):', err.message);
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  //  EMAIL NOT CONFIRMED
+  // ══════════════════════════════════════════════════════════════════════════
+
+  function _showUnconfirmed(email) {
+    const el = _el('login-error');
+    if (!el) return;
+    el.textContent = '';
+    el.appendChild(document.createTextNode(
+      'This email address has not been confirmed yet. Open the link we emailed to ' +
+      email + ' when you signed up (check spam too), then sign in. '));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'auth-inline-link';
+    btn.id = 'login-resend-confirm';
+    btn.textContent = 'Send the link again';
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const sb = _getSupabase();
+        const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: _appUrl() } });
+        btn.textContent = error ? 'Could not send. Try again in a minute.' : 'Sent. Check your inbox.';
+      } catch (_) {
+        btn.textContent = 'Could not send. Check your connection.';
+      }
+    });
+    el.appendChild(btn);
+    el.classList.remove('hidden');
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  //  SET A NEW PASSWORD (arrived from the reset email)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  let _recoveryMode = false;
+
+  function _setRecoveryChrome(on) {
+    const bar = _el('auth-tab-bar');
+    if (bar) bar.style.display = on ? 'none' : '';
+    const footer = _el('auth-card-footer');
+    if (footer) footer.style.display = on ? 'none' : '';
+  }
+
+  function _showRecovery() {
+    _recoveryMode = true;
+    _switchTab('recovery');
+    _setRecoveryChrome(true);
+  }
+
+  async function _handleRecovery(e) {
+    e.preventDefault();
+    _hideBanner('recovery-error');
+    _clearFieldError('recovery-password', 'recovery-password-err');
+    _clearFieldError('recovery-confirm', 'recovery-confirm-err');
+
+    const pwd     = (_el('recovery-password') || {}).value || '';
+    const confirm = (_el('recovery-confirm')  || {}).value || '';
+    if (pwd.length < 8) {
+      _showError('recovery-password-err', 'Use at least 8 characters.');
+      _shakeField('recovery-password');
+      return;
+    }
+    if (pwd !== confirm) {
+      _showError('recovery-confirm-err', 'The two passwords do not match.');
+      _shakeField('recovery-confirm');
+      return;
+    }
+
+    _setLoading('recovery-submit', true);
+    try {
+      const sb = _getSupabase();
+      if (!sb) throw new Error('Not connected');
+      const { data, error } = await sb.auth.updateUser({ password: pwd });
+      if (error) {
+        _setLoading('recovery-submit', false);
+        const m = (error.message || '').toLowerCase();
+        let msg = 'Could not save the new password. Please try again.';
+        if (m.includes('session') || m.includes('expired') || m.includes('jwt')) {
+          msg = 'This reset link has expired. Go back to sign in and use Forgot password again.';
+        } else if (m.includes('different from the old')) {
+          msg = 'Choose a password different from your old one.';
+        } else if (m.includes('password')) {
+          msg = 'Password does not meet requirements. Please choose a stronger password.';
+        }
+        _showBanner('recovery-error', msg);
+        return;
+      }
+      _recoveryMode = false;
+      _setRecoveryChrome(false);
+      if (UniOrg.toast) UniOrg.toast('Password updated. You are signed in.', 'success');
+      try { history.replaceState(null, '', window.location.pathname); } catch (_) {}
+      if (UniOrg.router && UniOrg.router.afterSignIn) {
+        await UniOrg.router.afterSignIn(data && data.user);
+      }
+      _setLoading('recovery-submit', false);
+    } catch (err) {
+      _setLoading('recovery-submit', false);
+      _showBanner('recovery-error', 'No internet connection. Please try again.');
     }
   }
 
@@ -768,6 +879,13 @@
 
     const forgotForm = _el('forgot-form');
     if (forgotForm) forgotForm.addEventListener('submit', _handleForgot);
+
+    const recoveryForm = _el('recovery-form');
+    if (recoveryForm) recoveryForm.addEventListener('submit', _handleRecovery);
+    const recoveryPwd = _el('recovery-password');
+    if (recoveryPwd) recoveryPwd.addEventListener('input', () => _clearFieldError('recovery-password', 'recovery-password-err'));
+    const recoveryConfirm = _el('recovery-confirm');
+    if (recoveryConfirm) recoveryConfirm.addEventListener('input', () => _clearFieldError('recovery-confirm', 'recovery-confirm-err'));
 
     // ── Real-time: clear errors on input ─────────────────────────────────
     const loginEmail = _el('login-email');
@@ -851,7 +969,14 @@
    * Sets container.dataset.authBound = 'true' so router.js knows not to
    * call init() a second time (fixes BUG-NEW-2 / BUG-NEW-7).
    */
+  let _bound = false;
+
   function init() {
+    // Bind once only: auth.js initialises itself and router.js calls init()
+    // again on every visit to the sign-in page.
+    if (_bound) return;
+    _bound = true;
+
     _initPasswordToggles();
     _bindEvents();
     _loadKnownDomains();
@@ -860,8 +985,7 @@
     const container = document.getElementById('page-auth');
     if (container) container.dataset.authBound = 'true';
 
-    // Check for existing session asynchronously
-    _checkExistingSession();
+    // The saved-session check now runs once from router.js when the app boots.
 
     console.info('%c◈ UniOrg — auth.js ready', 'color:#c9a84c;font-weight:bold');
   }
@@ -876,6 +1000,10 @@
     switchTab: _switchTab,
     /** Check and resume existing session. */
     checkSession: _checkExistingSession,
+    /** Show the "choose a new password" form (reset-email link). */
+    showRecovery: _showRecovery,
+    /** Show a sign-in problem passed back by Google / Microsoft / email link. */
+    showError(msg) { _switchTab('login'); _showBanner('login-error', msg); },
   };
 
   UniOrg.authUI = authUI;

@@ -255,7 +255,7 @@
         if (!uid || !navigator.onLine) return [];
 
         const sb = window.supabase
-          ? window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey)
+          ? UniOrg.getSupabase()
           : null;
         if (!sb) return [];
 
@@ -274,7 +274,12 @@
 
         const { data, error } = await req;
         if (error) { _error('tasks.getShared', error); return []; }
-        return data || [];
+        return (data || []).map(t => {
+          if (typeof t.tags === 'string') {
+            try { t.tags = JSON.parse(t.tags || '[]'); } catch (_) { t.tags = []; }
+          }
+          return t;
+        });
       } catch (err) {
         _error('tasks.getShared', err);
         return [];
@@ -415,7 +420,7 @@
       let remoteOk = false;
       if (navigator.onLine && window.supabase) {
         try {
-          const sb = window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey);
+          const sb = UniOrg.getSupabase();
           const payload = Object.assign({}, changes, { updated_at: stamp });
           const { error } = await sb.from(TABLE.TASKS).update(payload).in('id', ids);
           if (error) throw error;

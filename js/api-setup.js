@@ -365,6 +365,7 @@
       const body = JSON.stringify({
         model:      VERIFY_MODEL,
         max_tokens: 1,
+        thinking:   UNIORG_CONFIG.extraction.thinking,
         messages: [
           { role: 'user', content: 'hi' },
         ],
@@ -649,24 +650,18 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   async function _handleLogout() {
+    if (UniOrg.router && UniOrg.router.logout) {
+      await UniOrg.router.logout();
+      return;
+    }
     try {
-      if (window.supabase) {
-        const sb = window.supabase.createClient(
-          UNIORG_CONFIG.supabaseUrl,
-          UNIORG_CONFIG.supabaseKey
-        );
-        await sb.auth.signOut();
-      }
+      const sb = UniOrg.getSupabase();
+      if (sb) await sb.auth.signOut();
     } catch (err) {
       console.warn('[UniOrg.apiSetup] Logout error:', err);
     }
-
-    if (UniOrg.api && UniOrg.api.clearAllLocal) {
-      UniOrg.api.clearAllLocal();
-    } else {
-      UniOrg.profile.clear();
-    }
-
+    if (UniOrg.api && UniOrg.api.clearAllLocal) UniOrg.api.clearAllLocal();
+    else UniOrg.profile.clear();
     _go('auth');
   }
 
@@ -721,7 +716,7 @@
     block.classList.add('visible');
 
     // Populate model name from config
-    _text('api-usage-model', VERIFY_MODEL || 'claude-sonnet-4-20250514');
+    _text('api-usage-model', VERIFY_MODEL || 'claude-sonnet-5-5');
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -779,15 +774,20 @@
    * Called by router.js after injecting api-setup.html into the DOM.
    * Also safe to call directly for standalone testing.
    */
+  let _bound = false;
+
   function init() {
-    // Render mode-specific UI
+    // Render mode-specific UI (every visit: the mode may have changed)
     _renderForMode();
 
-    // Wire up reveal toggle
-    _initRevealToggle();
-
-    // Bind all event handlers
-    _bindEvents();
+    // Bind handlers once only. This file initialises itself and router.js
+    // calls init()/reset() again, which used to bind every button twice
+    // (two key checks per click).
+    if (!_bound) {
+      _initRevealToggle();
+      _bindEvents();
+      _bound = true;
+    }
 
     // Update topbar step label to reflect current mode
     const modeLabel = {

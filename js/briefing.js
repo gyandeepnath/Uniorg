@@ -25,7 +25,7 @@
     return;
   }
 
-  const AI_MODEL   = 'claude-sonnet-4-20250514';
+  const AI_MODEL   = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS = 256;
   const OVERLAY_ID = 'uniorg-briefing-overlay';
 
@@ -42,7 +42,7 @@
 
   function _sb() {
     if (window.supabase && UNIORG_CONFIG && UNIORG_CONFIG.supabaseUrl) {
-      return window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey);
+      return UniOrg.getSupabase();
     }
     return null;
   }
@@ -136,13 +136,14 @@
         body: JSON.stringify({
           model:      AI_MODEL,
           max_tokens: MAX_TOKENS,
+          thinking:   UNIORG_CONFIG.extraction.thinking,
           system:     systemPrompt,
           messages:   [{ role: 'user', content: 'Give me the one-sentence observation.' }],
         }),
       });
       if (!resp.ok) return null;
       const data = await resp.json();
-      return (data.content && data.content[0] && data.content[0].text || '').trim();
+      return ((data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('')).trim();
     }
 
     // team modes → Edge Function
@@ -159,8 +160,6 @@
         mode:          'parse',
         systemPrompt:  systemPrompt,
         userMessage:   'Give me the one-sentence observation.',
-        userId:        profile.id,
-        institutionId: profile.institutionId,
       }),
     });
     if (!resp.ok) return null;

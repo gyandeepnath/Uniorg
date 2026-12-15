@@ -2000,6 +2000,12 @@ select.field option {
   animation: fade-up 0.2s ease;
 }
 
+.auth-inline-link {
+  background: none; border: 0; padding: 0; margin-left: 4px;
+  color: inherit; font: inherit; font-weight: 600;
+  text-decoration: underline; cursor: pointer;
+}
+.auth-inline-link:disabled { cursor: default; text-decoration: none; opacity: .85; }
 .auth-error-banner.hidden {
   display: none;
 }
@@ -8433,6 +8439,55 @@ kbd {
           </form>
 
         </div>
+
+        <!-- ── Panel: Set a new password (opened from the reset email) ──── -->
+        <div
+          class="auth-panel"
+          id="auth-panel-recovery"
+          role="tabpanel"
+          aria-label="Choose a new password"
+        >
+          <h2 class="auth-form-title">Choose a new password</h2>
+          <p class="auth-form-sub">
+            You opened a password-reset link. Enter a new password for your account.
+          </p>
+
+          <div class="auth-error-banner hidden" id="recovery-error" role="alert" aria-live="polite"></div>
+
+          <form class="auth-form" id="recovery-form" novalidate>
+            <div class="field-group">
+              <label class="field-label required" for="recovery-password">New password</label>
+              <input
+                class="field"
+                type="password"
+                id="recovery-password"
+                name="new-password"
+                placeholder="At least 8 characters"
+                autocomplete="new-password"
+                required
+              />
+              <span class="field-error-msg hidden" id="recovery-password-err"></span>
+            </div>
+            <div class="field-group">
+              <label class="field-label required" for="recovery-confirm">Confirm new password</label>
+              <input
+                class="field"
+                type="password"
+                id="recovery-confirm"
+                name="confirm-new-password"
+                placeholder="Repeat the new password"
+                autocomplete="new-password"
+                required
+              />
+              <span class="field-error-msg hidden" id="recovery-confirm-err"></span>
+            </div>
+            <button
+              type="submit"
+              class="btn-primary btn-full auth-submit"
+              id="recovery-submit"
+            >Save New Password</button>
+          </form>
+        </div>
         <!-- end panels -->
 
       </div>
@@ -10461,7 +10516,7 @@ kbd {
             <div class="api-setup-usage-title">Estimated usage</div>
             <div class="api-setup-usage-row">
               <span class="api-setup-usage-label">Model</span>
-              <span class="api-setup-usage-value" id="api-usage-model">claude-sonnet-4-20250514</span>
+              <span class="api-setup-usage-value" id="api-usage-model">claude-sonnet-5-5</span>
             </div>
             <div class="api-setup-usage-row">
               <span class="api-setup-usage-label">Per extraction</span>
@@ -10892,28 +10947,28 @@ kbd {
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 
-  <script src="js/config.js?v=5"></script>
-  <script src="js/profile.js?v=5"></script>
-  <script src="js/sync.js?v=5"></script>
-  <script src="js/api.js?v=5"></script>
-  <script src="js/auth.js?v=5"></script>
-  <script src="js/extractor.js?v=5"></script>
-  <script src="js/excel.js?v=5"></script>
-  <script src="js/changelog.js?v=5"></script>
-  <script src="js/manual-entry.js?v=5"></script>
-  <script src="js/me-ui.js?v=5"></script>
-  <script src="js/onboard.js?v=5"></script>
-  <script src="js/api-setup.js?v=5"></script>
-  <script src="js/dashboard.js?v=5"></script>
+  <script src="js/config.js?v=6"></script>
+  <script src="js/profile.js?v=6"></script>
+  <script src="js/sync.js?v=6"></script>
+  <script src="js/api.js?v=6"></script>
+  <script src="js/auth.js?v=6"></script>
+  <script src="js/extractor.js?v=6"></script>
+  <script src="js/excel.js?v=6"></script>
+  <script src="js/changelog.js?v=6"></script>
+  <script src="js/manual-entry.js?v=6"></script>
+  <script src="js/me-ui.js?v=6"></script>
+  <script src="js/onboard.js?v=6"></script>
+  <script src="js/api-setup.js?v=6"></script>
+  <script src="js/dashboard.js?v=6"></script>
 
   <!-- Graph & feature modules — after existing modules, before router -->
-  <script src="js/momentum.js?v=5"></script>
-  <script src="js/watchlist.js?v=5"></script>
-  <script src="js/briefing.js?v=5"></script>
-  <script src="js/graph-renderer.js?v=5"></script>
-  <script src="js/graph.js?v=5"></script>
+  <script src="js/momentum.js?v=6"></script>
+  <script src="js/watchlist.js?v=6"></script>
+  <script src="js/briefing.js?v=6"></script>
+  <script src="js/graph-renderer.js?v=6"></script>
+  <script src="js/graph.js?v=6"></script>
 
-  <script src="js/router.js?v=5"></script>
+  <script src="js/router.js?v=6"></script>
 
   <script>
   (function () {

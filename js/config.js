@@ -30,7 +30,10 @@ const UNIORG_CONFIG = {
 
   // ── Extraction settings ───────────────────────────────────────────────────
   extraction: {
-    model:         'claude-sonnet-4-20250514',
+    // claude-sonnet-4-20250514 was retired on 15 Jun 2026; every AI call failed.
+    model:         'claude-sonnet-5-5',
+    // Plain answers, no reasoning blocks: keeps replies inside max_tokens.
+    thinking:      { type: 'between_tools' },
     maxTokens:     3000,
     maxPages:      12,
     minTextLength: 20,        // chars; below this → vision mode

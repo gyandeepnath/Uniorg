@@ -46,7 +46,7 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   const DEBOUNCE_MS   = (UNIORG_CONFIG && UNIORG_CONFIG.aiLoop && UNIORG_CONFIG.aiLoop.debounceMs) || 800;
-  const AI_MODEL      = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-4-20250514';
+  const AI_MODEL      = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS    = 600;   // parse response is small
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -237,6 +237,7 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
         body: JSON.stringify({
           model:      AI_MODEL,
           max_tokens: MAX_TOKENS,
+          thinking:   UNIORG_CONFIG.extraction.thinking,
           system:     systemPrompt,
           messages:   [{ role: 'user', content: userMessage }],
         }),
@@ -248,13 +249,13 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
       }
 
       const data = await resp.json();
-      return data.content?.[0]?.text || '';
+      return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
     }
 
     // ── Team mode: via Supabase Edge Function ────────────────────────────
     const { supabaseUrl } = UNIORG_CONFIG;
     const supabase = window.supabase
-      ? window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey)
+      ? UniOrg.getSupabase()
       : null;
 
     if (!supabase) throw new Error('Supabase client not available.');
@@ -273,8 +274,6 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
         mode:         'parse',
         systemPrompt,
         userMessage,
-        userId:       profile.id,
-        institutionId: profile.institutionId,
       }),
     });
 

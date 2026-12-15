@@ -88,10 +88,7 @@
   function _getSupabase() {
     if (_sb) return _sb;
     if (window.supabase) {
-      _sb = window.supabase.createClient(
-        UNIORG_CONFIG.supabaseUrl,
-        UNIORG_CONFIG.supabaseKey
-      );
+      _sb = UniOrg.getSupabase();
     }
     return _sb;
   }
@@ -250,18 +247,22 @@
           // auth.js auto-inits itself at parse time because #page-auth is
           // pre-populated. It sets container.dataset.authBound = 'true'
           // after binding. Only call init() again if it hasn't been done.
-          const authBound = container.dataset.authBound === 'true';
-          if (!authBound) {
-            UniOrg.authUI.init();
+          // init() binds once and ignores repeat calls.
+          UniOrg.authUI.init();
+          // The saved session is checked once in _boot(), so it is not
+          // re-checked here (doing both raced the login button's own routing).
+          if (params && params.recovery && UniOrg.authUI.showRecovery) {
+            UniOrg.authUI.showRecovery();
+          } else if (params && params.authError && UniOrg.authUI.showError) {
+            UniOrg.authUI.showError(params.authError);
           }
-          // Always re-check session on auth page visit (safe to call multiple times)
-          if (UniOrg.authUI.checkSession) UniOrg.authUI.checkSession();
         }
         break;
 
       case 'onboard':
-        if (UniOrg.onboardUI && UniOrg.onboardUI.init && !alreadyInit) {
-          UniOrg.onboardUI.init();
+        // init() binds once and refreshes the fields on every visit.
+        if (UniOrg.onboardUI && UniOrg.onboardUI.init) {
+          UniOrg.onboardUI.init({ edit: !!(params && params.edit), mode: !!(params && params.mode) });
         }
         break;
 
@@ -333,9 +334,31 @@
    * @param {string} routeName — canonical route name
    * @param {Object} [params]  — optional { view, upload, text }
    */
+  // A navigation requested while another one is still running is not
+  // dropped: the newest request is kept and runs as soon as the current one
+  // finishes (earlier builds silently ignored it, which left people stuck
+  // on the sign-in page or in onboarding).
+  let _pendingNav = null;
+
   async function _navigate(routeName, params) {
-    if (_isNavigating) return;
+    if (_isNavigating) {
+      _pendingNav = { routeName, params };
+      return;
+    }
     _isNavigating = true;
+    try {
+      await _navigateNow(routeName, params);
+    } finally {
+      _isNavigating = false;
+    }
+    if (_pendingNav) {
+      const next = _pendingNav;
+      _pendingNav = null;
+      await _navigate(next.routeName, next.params);
+    }
+  }
+
+  async function _navigateNow(routeName, params) {
 
     try {
       const route = ROUTES[routeName];
@@ -350,13 +373,13 @@
         const authed = await _isAuthenticated();
         if (!authed) {
           console.info(`[UniOrg.router] Not authenticated — redirecting to auth`);
-          _isNavigating = false;
-          await _navigate('auth');
-          return;
+          routeName = 'auth';
+          params = null;
         }
       }
 
       // ── Get or create container ─────────────────────────────────────────
+      const route2    = ROUTES[routeName];
       const container = _getOrCreateContainer(routeName);
       if (!container) {
         console.error(`[UniOrg.router] Could not get container for ${routeName}`);
@@ -386,7 +409,7 @@
 
       // ── Show this page, hide all others ─────────────────────────────────
       _hideAllPages();
-      _showPage(route.containerId);
+      _showPage(route2.containerId);
 
       // ── Update state ────────────────────────────────────────────────────
       _previousRoute = _currentRoute;
@@ -408,8 +431,6 @@
       if (UniOrg.toast) {
         UniOrg.toast('Navigation failed. Please refresh the page.', 'error');
       }
-    } finally {
-      _isNavigating = false;
     }
   }
 
@@ -442,8 +463,11 @@
 
     if (!institutionId) return;
 
-    const _merge = (task, op) => {
-      if (UniOrg.sync) UniOrg.sync.save('tasks', task, op).catch(() => {});
+    // Changes that arrive from Supabase go into the local copy only.
+    // (Saving them through sync.save wrote them straight back to Supabase,
+    // which fired another UPDATE event on every device — an endless loop.)
+    const _merge = (task) => {
+      if (UniOrg.sync && UniOrg.sync.putLocal) UniOrg.sync.putLocal('tasks', task);
     };
 
     try {
@@ -483,6 +507,7 @@
             filter: `institution_id=eq.${institutionId}` },
           ({ old }) => {
             if (!old || !old.id) return;
+            if (UniOrg.sync && UniOrg.sync.removeLocal) UniOrg.sync.removeLocal('tasks', old.id);
             UniOrg.events.emit('realtime:own-task-changed', { action: 'delete', taskId: old.id });
           }
         )
@@ -502,6 +527,91 @@
       sb.removeChannel(_realtimeChannel);
       _realtimeChannel = null;
     }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  //  ACCOUNT SYNC + START ROUTE
+  //  Shared by boot, email sign-in, sign-up and Google / Microsoft sign-in.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  function _withTimeout(promise, ms) {
+    return Promise.race([
+      Promise.resolve(promise).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), ms)),
+    ]);
+  }
+
+  /**
+   * Link the signed-in person to their institution from their email domain
+   * when the profile does not have one yet. Without this, departments never
+   * load, shared views stay empty and live updates never start.
+   */
+  async function _ensureInstitution() {
+    const p = UniOrg.profile.get();
+    if (p.institutionId || !p.email || !p.email.includes('@')) return;
+    const sb = _getSupabase();
+    if (!sb || !navigator.onLine) return;
+    try {
+      const domain = p.email.split('@')[1].toLowerCase().trim();
+      const { data, error } = await sb.rpc('get_institution_by_domain', { p_domain: domain });
+      if (error) return;
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row && row.id) {
+        UniOrg.profile.update({ institutionId: row.id }, { silent: true });
+      }
+    } catch (_) { /* offline or function missing — personal use still works */ }
+  }
+
+  /** Pull the saved profile (max ~5 s), link the institution, start live updates. */
+  async function _syncAccount() {
+    if (navigator.onLine && UniOrg.api && UniOrg.api.userProfile) {
+      await _withTimeout(UniOrg.api.userProfile.pull(), 5000);
+    }
+    await _withTimeout(_ensureInstitution(), 4000);
+    // Bring this account's tasks and uploads onto this device (needed on a
+    // new phone or browser, and to pick up changes made elsewhere).
+    if (navigator.onLine && UniOrg.api && UniOrg.profile.getField('id')) {
+      await _withTimeout(Promise.all([
+        UniOrg.api.tasks     ? UniOrg.api.tasks.getAll({ remote: true, includeArchived: true }) : null,
+        UniOrg.api.documents ? UniOrg.api.documents.getAll({ remote: true }) : null,
+      ]), 8000);
+    }
+    const profile = UniOrg.profile.get();
+    if (profile.institutionId && profile.id) {
+      _setupRealtime(profile.id, profile.institutionId);
+    }
+  }
+
+  /** Where a signed-in person should land. */
+  // API setup is shown straight after onboarding (or after switching to a mode
+  // that needs a key) on the device where that happened. A returning person
+  // signing in on another device goes to the dashboard; the key is kept per
+  // device, and Settings shows "Not set" with a button to add it.
+  const APISETUP_PENDING = 'uniorg_apisetup_pending';
+
+  function _needsKey(profile) {
+    if (profile.mode === 'team_shared') return false;
+    return !(UniOrg.profile.hasApiKey() ||
+      (profile.mode === 'team_individual' && !!profile.apiKeyRef));
+  }
+
+  function _startRouteFor() {
+    const profile = UniOrg.profile.get();
+    if (!UniOrg.profile.isComplete()) return 'onboard';
+    let pending = null;
+    try { pending = localStorage.getItem(APISETUP_PENDING); } catch (_) {}
+    if (_needsKey(profile) && pending && pending === profile.id) return 'api-setup';
+    return 'dashboard';
+  }
+
+  /**
+   * Called by auth.js after a successful sign-in or sign-up with a session.
+   * Waits for the saved profile before choosing the page.
+   */
+  async function _afterSignIn(user) {
+    if (user) UniOrg.profile.setAuthUser(user);
+    await _syncAccount();
+    await _navigate(_startRouteFor());
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -531,12 +641,16 @@
       }
 
       if (session && session.user) {
-        // Restore profile from session
+        // Restore profile from session, then wait (briefly) for the saved
+        // profile so a returning user on a new device or after a Google /
+        // Microsoft sign-in is not sent back through onboarding.
         UniOrg.profile.setAuthUser(session.user);
+        await _syncAccount();
 
-        // Pull latest from Supabase (non-blocking)
-        if (UniOrg.api && UniOrg.api.userProfile) {
-          UniOrg.api.userProfile.pull().catch(() => {});
+        // Arrived from a password-reset email: show the new-password form.
+        if (UniOrg.landing && UniOrg.landing.recovery) {
+          await _navigate('auth', { recovery: true });
+          return;
         }
       } else if (UniOrg.profile.isAuthenticated()) {
         // Offline boot: local profile says we're logged in
@@ -544,22 +658,13 @@
       } else {
         // No session at all
         startRoute = 'auth';
-        await _navigate(startRoute);
+        await _navigate(startRoute, (UniOrg.landing && UniOrg.landing.error)
+          ? { authError: UniOrg.landing.error } : null);
         return;
       }
 
       // ── Determine where to go ─────────────────────────────────────────
-      const profile = UniOrg.profile.get();
-
-      if (!UniOrg.profile.isComplete()) {
-        startRoute = 'onboard';
-      } else if (!UniOrg.profile.hasApiKey() && profile.mode !== 'team_shared') {
-        // Onboarding complete but API key not set — go to api-setup
-        // (Only for personal and team_individual modes)
-        startRoute = 'api-setup';
-      } else {
-        startRoute = 'dashboard';
-      }
+      startRoute = _startRouteFor();
 
       // ── Check URL params for deep linking ────────────────────────────
       try {
@@ -599,11 +704,6 @@
         }
       } catch (_) {}
 
-      // ── Set up realtime if on team mode ──────────────────────────────
-      if (profile.institutionId && profile.id) {
-        _setupRealtime(profile.id, profile.institutionId);
-      }
-
       // ── Navigate ─────────────────────────────────────────────────────
       await _navigate(startRoute, params);
 
@@ -630,6 +730,11 @@
         _teardownRealtime();
         if (UniOrg.api && UniOrg.api.clearAllLocal) UniOrg.api.clearAllLocal();
         _navigate('auth');
+      }
+      if (event === 'PASSWORD_RECOVERY') {
+        // Opened the link in a password-reset email: ask for the new password.
+        setTimeout(() => _navigate('auth', { recovery: true }), 0);
+        return;
       }
       if (event === 'SIGNED_IN' && session && session.user) {
         UniOrg.profile.setAuthUser(session.user);
@@ -697,6 +802,54 @@
       return _currentRoute;
     },
 
+    /** After sign-in: load the saved profile, then open the right page. */
+    afterSignIn(user) {
+      return _afterSignIn(user);
+    },
+
+    /**
+     * Sign out on this device. Sends any changes still waiting to the server
+     * first; if some could not be sent, asks before discarding them.
+     * @returns {Promise<boolean>} false if the person chose to stay signed in.
+     */
+    async logout() {
+      try {
+        if (navigator.onLine && UniOrg.sync && UniOrg.sync.flush) {
+          await _withTimeout(UniOrg.sync.flush(), 6000);
+        }
+      } catch (_) {}
+      const waiting = (UniOrg.sync && UniOrg.sync.queueCount) || 0;
+      if (waiting > 0) {
+        const ok = window.confirm(
+          waiting + (waiting === 1 ? ' change has' : ' changes have') +
+          ' not reached the server yet (no connection). Signing out now will lose ' +
+          (waiting === 1 ? 'it' : 'them') + '. Sign out anyway?');
+        if (!ok) return false;
+      }
+      _teardownRealtime();
+      try {
+        const sb = UniOrg.getSupabase();
+        if (sb) await _withTimeout(sb.auth.signOut({ scope: 'local' }), 5000);
+      } catch (err) {
+        console.warn('[UniOrg.router] Sign-out error:', err);
+      }
+      // Make sure the stored session is gone even if the call above failed.
+      try {
+        Object.keys(localStorage)
+          .filter(k => /^sb-.*-auth-token/.test(k))
+          .forEach(k => localStorage.removeItem(k));
+      } catch (_) {}
+      if (UniOrg.api && UniOrg.api.clearAllLocal) UniOrg.api.clearAllLocal();
+      else UniOrg.profile.clear();
+      await _navigate('auth');
+      return true;
+    },
+
+    /** The page a signed-in person should land on right now. */
+    startRoute() {
+      return _startRouteFor();
+    },
+
     /** Navigate back to the previous route, or dashboard if none. */
     back() {
       if (_previousRoute) {
@@ -713,17 +866,28 @@
   // ── Listen to UniOrg events that trigger navigation ───────────────────────
 
   // Profile onboarding complete → go to api-setup
-  UniOrg.events.on('profile:onboarding-complete', () => {
-    // Defer slightly so onboard.js _go('api-setup') fires first.
-    // If _go() already set _isNavigating, this defer will see it's already
-    // navigating and skip. If _go() failed for any reason, this is the fallback.
-    setTimeout(() => _navigate('api-setup'), 50);
+  // Fallbacks only: onboard.js and api-setup.js navigate themselves. These
+  // run only if the person is still on the same page a moment later.
+  function _fallback(fromRoute, toRoute) {
+    setTimeout(() => {
+      if (_currentRoute === fromRoute && !_isNavigating && !_pendingNav) _navigate(toRoute);
+    }, 1500);
+  }
+  function _clearApiSetupPending() {
+    try { localStorage.removeItem(APISETUP_PENDING); } catch (_) {}
+  }
+  UniOrg.events.on('profile:onboarding-complete', (d) => {
+    const profile = UniOrg.profile.get();
+    const firstTime   = !(d && d.wasComplete);
+    const modeChanged = !!(d && d.prevMode && d.prevMode !== d.mode);
+    if ((firstTime || modeChanged) && _needsKey(profile)) {
+      try { localStorage.setItem(APISETUP_PENDING, profile.id || 'local'); } catch (_) {}
+    }
+    _fallback('onboard', _startRouteFor());
   });
-
-  // API setup saved/skipped → go to dashboard
-  // Deferred for same reason — api-setup.js calls _go('dashboard') directly.
-  UniOrg.events.on('apisetup:saved',   () => setTimeout(() => _navigate('dashboard'), 50));
-  UniOrg.events.on('apisetup:skipped', () => setTimeout(() => _navigate('dashboard'), 50));
+  UniOrg.events.on('apisetup:saved',   () => { _clearApiSetupPending(); _fallback('api-setup', 'dashboard'); });
+  UniOrg.events.on('apisetup:skipped', () => { _clearApiSetupPending(); _fallback('api-setup', 'dashboard'); });
+  UniOrg.events.on('profile:apikey-saved', _clearApiSetupPending);
 
   // Sync complete toast (already handled by index.html bootstrap, so just re-emit)
   UniOrg.events.on('sync:complete', (data) => {

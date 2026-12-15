@@ -183,10 +183,7 @@
   function _getSupabase() {
     if (_supabase) return _supabase;
     if (typeof window !== 'undefined' && window.supabase) {
-      _supabase = window.supabase.createClient(
-        UNIORG_CONFIG.supabaseUrl,
-        UNIORG_CONFIG.supabaseKey
-      );
+      _supabase = UniOrg.getSupabase();
       return _supabase;
     }
     return null;
@@ -196,17 +193,49 @@
   //  REMOTE OPERATIONS
   // ══════════════════════════════════════════════════════════════════════════
 
+  // Columns the server tables have (supabase/schema.sql). Anything else on a
+  // local record (screen-only fields) is left out of the upload, because one
+  // unknown field makes the server refuse the whole row and the change would
+  // sit in the queue for ever.
+  const SERVER_COLUMNS = {
+    tasks: ['id','user_id','institution_id','title','description','type','priority',
+      'status','deadline','deadline_time','subject','course_code','semester','venue',
+      'notes','tags','source','document_id','confidence','ai_raw','involvement',
+      'visibility','reminded','archived','watched','created_at','updated_at'],
+    documents: ['id','user_id','institution_id','filename','file_type','file_size',
+      'file_hash','status','page_count','task_count','extraction_mode','error',
+      'supabase_path','visibility','created_at','updated_at'],
+    changelog: ['id','user_id','task_id','trigger','action','entity_type','entity_id',
+      'field_changed','old_value','new_value','summary','diff','batch_id','source',
+      'undoable','created_at'],
+  };
+  function _toServer(table, payload) {
+    const cols = SERVER_COLUMNS[table];
+    if (!cols || !payload || typeof payload !== 'object') return payload;
+    const out = {};
+    cols.forEach(c => { if (payload[c] !== undefined) out[c] = payload[c]; });
+    if (table === 'tasks') {
+      if (Array.isArray(out.tags)) out.tags = JSON.stringify(out.tags);
+      if (typeof out.confidence === 'string' && isNaN(Number(out.confidence))) {
+        out.confidence = { high: 1, medium: 0.65, low: 0.35 }[out.confidence.toLowerCase()] ?? null;
+      }
+      if (out.deadline === '') out.deadline = null;
+      if (out.deadline_time === '') out.deadline_time = null;
+    }
+    return out;
+  }
+
   async function _remoteInsert(table, payload) {
     const sb = _getSupabase();
     if (!sb) throw new Error('Supabase not available');
-    const { error } = await sb.from(table).upsert(payload, { onConflict: 'id' });
+    const { error } = await sb.from(table).upsert(_toServer(table, payload), { onConflict: 'id' });
     if (error) throw error;
   }
 
   async function _remoteUpdate(table, payload) {
     const sb = _getSupabase();
     if (!sb) throw new Error('Supabase not available');
-    const { error } = await sb.from(table).upsert(payload, { onConflict: 'id' });
+    const { error } = await sb.from(table).upsert(_toServer(table, payload), { onConflict: 'id' });
     if (error) throw error;
   }
 
@@ -215,6 +244,21 @@
     if (!sb) throw new Error('Supabase not available');
     const { error } = await sb.from(table).delete().eq('id', id);
     if (error) throw error;
+  }
+
+  // Some columns hold JSON as text (e.g. tasks.tags = '["with:Dr. Das"]').
+  // Turn them back into arrays/objects so the screens can use them.
+  const JSON_TEXT_FIELDS = { tasks: ['tags'] };
+  function _fromRemote(table, rec) {
+    const fields = JSON_TEXT_FIELDS[table];
+    if (!rec || !fields) return rec;
+    fields.forEach(f => {
+      if (typeof rec[f] === 'string') {
+        try { rec[f] = JSON.parse(rec[f] || '[]'); } catch (_) { rec[f] = []; }
+      }
+      if (rec[f] == null) rec[f] = [];
+    });
+    return rec;
   }
 
   async function _remoteGet(table, query) {
@@ -229,7 +273,7 @@
     }
     const { data, error } = await req;
     if (error) throw error;
-    return data || [];
+    return (data || []).map(r => _fromRemote(table, r));
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -398,6 +442,25 @@
               _localUpsert(table, record);
             }
           });
+          // Drop local copies that were deleted on another device, unless
+          // this device still has an unsent change for them.
+          // Only when signed in: signed out, the server returns no rows, and
+          // that must never empty this device.
+          let signedIn = false;
+          try {
+            const sb = _getSupabase();
+            const { data: sd } = await sb.auth.getSession();
+            signedIn = !!(sd && sd.session);
+          } catch (_) {}
+          const remoteIds = new Set(remote.map(r => r.id));
+          const pendingIds = new Set(_loadQueue()
+            .filter(q => q.table === table && q.payload && q.payload.id)
+            .map(q => q.payload.id));
+          if (signedIn) {
+            _localQuery(table, query).forEach(rec => {
+              if (!remoteIds.has(rec.id) && !pendingIds.has(rec.id)) _localDelete(table, rec.id);
+            });
+          }
           return _localQuery(table, query);
         } catch (err) {
           console.warn(`[UniOrg.sync] Remote load failed for ${table} — using local:`, err);
@@ -486,6 +549,27 @@
     get queueCount() { return _loadQueue().length; },
 
     // ── Utilities (exposed for testing / admin) ────────────────────────────
+
+    /**
+     * Write a record into the local copy only (no Supabase write, no queue).
+     * Used for changes that arrive from Supabase itself (live updates), so a
+     * remote change is never echoed back to the server.
+     */
+    putLocal(table, record) {
+      record = _fromRemote(table, Object.assign({}, record));
+      if (!record || !record.id) return null;
+      const existing = _localGet(table, record.id);
+      if (existing && existing.updated_at && record.updated_at &&
+          new Date(existing.updated_at) > new Date(record.updated_at)) {
+        return existing; // local copy is newer (unsynced edit) — keep it
+      }
+      return _localUpsert(table, Object.assign({}, existing || {}, record));
+    },
+
+    /** Remove a record from the local copy only. */
+    removeLocal(table, id) {
+      return _localDelete(table, id);
+    },
 
     /** Generate a new UUID. */
     uuid() { return _uuid(); },

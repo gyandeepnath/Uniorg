@@ -36,10 +36,7 @@
   function _getSupabase() {
     if (_sb) return _sb;
     if (window.supabase) {
-      _sb = window.supabase.createClient(
-        UNIORG_CONFIG.supabaseUrl,
-        UNIORG_CONFIG.supabaseKey
-      );
+      _sb = UniOrg.getSupabase();
     }
     return _sb;
   }
@@ -285,7 +282,11 @@
       if (error) throw error;
 
       _allDepartments = data || [];
-      _populateDepartmentSelect();
+      if (!_allDepartments.length) {
+        _populateDepartmentFallback();
+      } else {
+        _populateDepartmentSelect();
+      }
 
     } catch (err) {
       console.warn('[UniOrg.onboard] Could not load departments:', err);
@@ -309,6 +310,13 @@
       opt.textContent = dept.name;
       deptSel.appendChild(opt);
     });
+    const other = document.createElement('option');
+    other.value = '__manual__';
+    other.textContent = 'Not listed (type it)';
+    deptSel.appendChild(other);
+    deptSel.style.display = '';
+    const deptText = _el('ob-department-text');
+    if (deptText) deptText.style.display = 'none';
 
     // Pre-select if profile already has a value
     const profile = UniOrg.profile.get();
@@ -326,47 +334,31 @@
   }
 
   function _populateDepartmentFallback() {
-    // Replace the <select> with a free-text input so the user is never blocked.
-    // This fires when: (a) no institutionId yet, (b) Supabase offline, (c) no rows returned.
-    const wrap    = _el('ob-department')?.parentElement;
+    // Free-text department box so the person is never blocked.
+    // Used when: (a) no institution found, (b) offline, (c) no rows returned,
+    // (d) they pick "Not listed".
     const deptSel = _el('ob-department');
+    const wrap    = deptSel && deptSel.parentElement;
     if (!deptSel || !wrap) return;
 
-    // If already replaced with a text input, nothing to do
-    if (_el('ob-department-text')) return;
-
-    // Build a text input with the same id used by validation
-    const input = document.createElement('input');
-    input.type        = 'text';
-    input.className   = 'field';
-    input.id          = 'ob-department-text';
-    input.name        = 'department';
-    input.placeholder = 'Type your department or faculty name…';
-    input.autocomplete = 'off';
-    input.setAttribute('aria-label', 'Department / Faculty');
-
-    // Hide the select, show the input
-    deptSel.style.display = 'none';
-    wrap.insertBefore(input, deptSel.nextSibling);
-
-    // Keep the programme field open as a free-text field too
-    const progSel = _el('ob-programme');
-    if (progSel) {
-      const progWrap = progSel.parentElement;
-      if (!_el('ob-programme-text')) {
-        const pi = document.createElement('input');
-        pi.type        = 'text';
-        pi.className   = 'field';
-        pi.id          = 'ob-programme-text';
-        pi.name        = 'programme';
-        pi.placeholder = 'Type your programme name…';
-        pi.autocomplete = 'off';
-        pi.disabled    = false;
-        pi.setAttribute('aria-label', 'Programme');
-        progSel.style.display = 'none';
-        progWrap.insertBefore(pi, progSel.nextSibling);
-      }
+    let input = _el('ob-department-text');
+    if (!input) {
+      input = document.createElement('input');
+      input.type        = 'text';
+      input.className   = 'field';
+      input.id          = 'ob-department-text';
+      input.name        = 'department';
+      input.placeholder = 'Type your department or faculty name…';
+      input.autocomplete = 'off';
+      input.setAttribute('aria-label', 'Department / Faculty');
+      wrap.insertBefore(input, deptSel.nextSibling);
     }
+    input.style.display = '';
+    deptSel.style.display = 'none';
+    const profile = UniOrg.profile.get();
+    if (!input.value && profile.department) input.value = profile.department;
+
+    _populateProgrammeFallback();
   }
 
   async function _loadProgrammes(departmentId) {
@@ -382,21 +374,30 @@
     try {
       const sb = _getSupabase();
       if (!sb) throw new Error('Supabase not available');
+      const profile = UniOrg.profile.get();
+      if (!profile.institutionId) throw new Error('No institution');
 
-      let query = sb
+      // Programmes belong to the institution. If the table also has a
+      // department_id column, narrow the list to the chosen department.
+      const { data, error } = await sb
         .from('programmes')
-        .select('id, name, department_id')
-        .eq('department_id', departmentId)
+        .select('*')
+        .eq('institution_id', profile.institutionId)
         .order('name');
-
-      const { data, error } = await query;
       if (error) throw error;
 
-      _allProgrammes = data || [];
+      let rows = data || [];
+      const hasDept = rows.some(r => r.department_id !== undefined && r.department_id !== null);
+      if (hasDept) {
+        const inDept = rows.filter(r => r.department_id === departmentId);
+        if (inDept.length) rows = inDept;
+      }
+      _allProgrammes = rows;
+      if (!_allProgrammes.length) throw new Error('No programmes listed');
       _populateProgrammeSelect();
 
     } catch (err) {
-      console.warn('[UniOrg.onboard] Could not load programmes:', err);
+      console.info('[UniOrg.onboard] Programme list unavailable, using free text:', err.message || err);
       _populateProgrammeFallback();
     } finally {
       if (loader) loader.classList.add('hidden');
@@ -417,9 +418,14 @@
       progSel.appendChild(opt);
     });
 
+    const other = document.createElement('option');
+    other.value = '__manual__';
+    other.textContent = 'Not listed (type it)';
+    progSel.appendChild(other);
+
     // Pre-select from profile
     const profile = UniOrg.profile.get();
-    if (profile.programmeId) {
+    if (profile.programmeId && _allProgrammes.some(p => p.id === profile.programmeId)) {
       progSel.value = profile.programmeId;
     } else if (profile.programme) {
       const match = _allProgrammes.find(p => p.name === profile.programme);
@@ -427,21 +433,27 @@
     }
   }
 
+  // Free-text programme box, used when the institution has no programme list
+  // (or the person picks "Not listed"). Saved as a name only, never as an id.
   function _populateProgrammeFallback() {
     const progSel = _el('ob-programme');
     if (!progSel) return;
-    progSel.innerHTML = '<option value="">Select programme…</option>';
-
-    // AdtU fallback programmes
-    [
-      { id: 'bopt', name: 'Bachelor of Optometry (BOPT)' },
-      { id: 'mopt', name: 'Master of Optometry (MOPT)' },
-    ].forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.name;
-      progSel.appendChild(opt);
-    });
+    let pi = _el('ob-programme-text');
+    if (!pi) {
+      pi = document.createElement('input');
+      pi.type        = 'text';
+      pi.className   = 'field';
+      pi.id          = 'ob-programme-text';
+      pi.name        = 'programme';
+      pi.placeholder = 'Type your programme name…';
+      pi.autocomplete = 'off';
+      pi.setAttribute('aria-label', 'Programme');
+      progSel.parentElement.insertBefore(pi, progSel.nextSibling);
+    }
+    pi.style.display = '';
+    progSel.style.display = 'none';
+    const profile = UniOrg.profile.get();
+    if (!pi.value && profile.programme) pi.value = profile.programme;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -513,18 +525,18 @@
       deptName = (deptTextEl.value || '').trim();
       deptId   = null;
     } else if (deptSel) {
-      deptId   = deptSel.value;
-      const deptObj = _allDepartments.find(d => d.id === deptId);
-      deptName = deptObj ? deptObj.name : deptId;
+      const deptObj = _allDepartments.find(d => d.id === deptSel.value);
+      deptId   = deptObj ? deptObj.id : null;
+      deptName = deptObj ? deptObj.name : '';
     }
 
     if (progTextEl && progTextEl.style.display !== 'none') {
       progName = (progTextEl.value || '').trim();
       progId   = null;
     } else if (progSel) {
-      progId   = progSel.value;
-      const progObj = _allProgrammes.find(p => p.id === progId);
-      progName = progObj ? progObj.name : progId;
+      const progObj = _allProgrammes.find(p => p.id === progSel.value);
+      progId   = progObj ? progObj.id : null;
+      progName = progObj ? progObj.name : '';
     }
 
     const sems = _qsa('.onboard-sem-check.checked').map(el => el.dataset.sem);
@@ -632,16 +644,12 @@
     }
 
     // Semesters
-    if (p.semestersTaught && p.semestersTaught.length) {
-      _qsa('.onboard-sem-check').forEach(el => {
-        const sem = el.dataset.sem;
-        if (p.semestersTaught.includes(sem)) {
-          el.classList.add('checked');
-          const cb = el.querySelector('input[type="checkbox"]');
-          if (cb) cb.checked = true;
-        }
-      });
-    }
+    const sems = p.semestersTaught || [];
+    _qsa('.onboard-sem-check').forEach(el => {
+      const cb = el.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = sems.includes(el.dataset.sem);
+      _syncBox(el);
+    });
   }
 
   function _prefillStep3(p) {
@@ -718,43 +726,50 @@
     }
   }
 
+  // Each box is a <label> around a checkbox. The browser toggles the checkbox
+  // when the label is clicked or tapped; we only mirror its state onto the
+  // label's "checked" class. (Earlier versions toggled on mousedown as well,
+  // and with two bindings each click flipped twice, so boxes never stuck.)
+  function _syncBox(item) {
+    const cb = item.querySelector('input[type="checkbox"]');
+    if (cb) item.classList.toggle('checked', cb.checked);
+  }
+
+  function _bindToggleBox(item, onChange) {
+    const cb = item.querySelector('input[type="checkbox"]');
+    if (!cb) return;
+    cb.addEventListener('change', () => { _syncBox(item); onChange && onChange(); });
+    // Keyboard: Space / Enter on the label itself (the semester checkbox is
+    // hidden, so the label is what takes focus)
+    item.addEventListener('keydown', e => {
+      if (e.target === cb) return; // native checkbox handles Space
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        cb.checked = !cb.checked;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    if (item.tagName === 'LABEL' && !item.hasAttribute('tabindex')) item.tabIndex = 0;
+    _syncBox(item);
+  }
+
   function _bindResponsibilities() {
     _qsa('#ob-resp-grid .onboard-resp-item').forEach(item => {
-      const cb = item.querySelector('input[type="checkbox"]');
-
-      // Use mousedown+preventDefault instead of click, to fully prevent
-      // the browser's native label→checkbox toggle which causes double-fire.
-      item.addEventListener('mousedown', e => {
-        e.preventDefault(); // stop browser toggling the checkbox natively
-        const nowChecked = !item.classList.contains('checked');
-        item.classList.toggle('checked', nowChecked);
-        if (cb) cb.checked = nowChecked;
-        _updateRespCount();
-        _hideErr('ob-resp-err');
-      });
-      // Keyboard accessibility: Space/Enter to toggle
-      item.addEventListener('keydown', e => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          const nowChecked = !item.classList.contains('checked');
-          item.classList.toggle('checked', nowChecked);
-          if (cb) cb.checked = nowChecked;
-          _updateRespCount();
-          _hideErr('ob-resp-err');
-        }
-      });
-      if (item.tagName === 'LABEL') item.tabIndex = 0;
+      _bindToggleBox(item, () => { _updateRespCount(); _hideErr('ob-resp-err'); });
     });
 
     const toggleBtn = _el('ob-resp-select-all');
     if (toggleBtn) {
       toggleBtn.addEventListener('click', () => {
         const items   = _qsa('#ob-resp-grid .onboard-resp-item');
-        const allDone = items.every(i => i.classList.contains('checked'));
+        const allDone = items.every(i => {
+          const cb = i.querySelector('input[type="checkbox"]');
+          return cb && cb.checked;
+        });
         items.forEach(item => {
           const cb = item.querySelector('input[type="checkbox"]');
-          item.classList.toggle('checked', !allDone);
           if (cb) cb.checked = !allDone;
+          _syncBox(item);
         });
         _updateRespCount();
       });
@@ -766,23 +781,7 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   function _bindSemesters() {
-    _qsa('.onboard-sem-check').forEach(el => {
-      const cb = el.querySelector('input[type="checkbox"]');
-
-      el.addEventListener('mousedown', e => {
-        e.preventDefault(); // prevent double-fire from label wrapping checkbox
-        el.classList.toggle('checked');
-        if (cb) cb.checked = el.classList.contains('checked');
-      });
-      el.addEventListener('keydown', e => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          el.classList.toggle('checked');
-          if (cb) cb.checked = el.classList.contains('checked');
-        }
-      });
-      if (el.tagName === 'LABEL') el.tabIndex = 0;
-    });
+    _qsa('.onboard-sem-check').forEach(el => _bindToggleBox(el));
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -989,6 +988,7 @@
     }
 
     // Show/hide Shared Key mode option based on institution setting
+    _selectSavedMode();
     _checkSharedKeyAvailability();
 
     // Hide nav and step header
@@ -1025,7 +1025,7 @@
         .eq('id', profile.institutionId)
         .single();
 
-      if (data && data.mode !== 'shared_key') {
+      if (data && data.mode !== 'team_shared') {
         const sharedOpt = _el('mode-shared-option');
         if (sharedOpt) {
           sharedOpt.style.opacity = '0.4';
@@ -1071,14 +1071,23 @@
         await UniOrg.api.userProfile.push();
       }
 
-      // Navigate to API setup
-      _go('api-setup');
+      if (_editMode || _modeOnly) {
+        _editMode = false; _modeOnly = false;
+        if (btn) { btn.disabled = false; _updateCompleteButton(); }
+        // Back to the dashboard, or to API setup if the chosen mode needs a
+        // key that has not been saved yet.
+        if (UniOrg.router && UniOrg.router.startRoute) UniOrg.router.startRoute();
+        else _go('dashboard');
+      } else {
+        // Navigate to API setup
+        _go('api-setup');
+      }
 
     } catch (err) {
       console.error('[UniOrg.onboard] Complete onboarding error:', err);
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Continue to API Setup →';
+        _updateCompleteButton();
       }
       _showStepError('Could not save your profile. Please check your connection and try again.');
     }
@@ -1132,7 +1141,11 @@
     const deptSel = _el('ob-department');
     if (deptSel) {
       deptSel.addEventListener('change', () => {
-        if (deptSel.value && deptSel.value !== '__manual__') {
+        if (deptSel.value === '__manual__') {
+          _populateDepartmentFallback();
+          const t = _el('ob-department-text');
+          if (t) t.focus();
+        } else if (deptSel.value) {
           _loadProgrammes(deptSel.value);
         }
         _clearFieldErr('ob-department', 'ob-department-err');
@@ -1142,6 +1155,11 @@
     const progSel = _el('ob-programme');
     if (progSel) {
       progSel.addEventListener('change', () => {
+        if (progSel.value === '__manual__') {
+          _populateProgrammeFallback();
+          const t = _el('ob-programme-text');
+          if (t) t.focus();
+        }
         _clearFieldErr('ob-programme', 'ob-programme-err');
       });
     }
@@ -1207,34 +1225,92 @@
   //  INIT
   // ══════════════════════════════════════════════════════════════════════════
 
-  function init() {
+  let _bound = false;
+
+  /**
+   * Set up the onboarding page. Safe to call on every visit: event handlers
+   * are bound once, and the fields are refilled from the saved profile each
+   * time (so a second sign-in, or "Edit profile", shows the right values).
+   * @param {{edit?:boolean, mode?:boolean}} [opts]
+   *   edit: start at step 1 to change the profile, then return to the dashboard.
+   *   mode: open the "how will you use UniOrg" choice directly.
+   */
+  function init(opts) {
+    opts = opts || {};
     const profile = UniOrg.profile.get();
 
-    // Pre-fill email from profile (set by auth.js)
     const emailEl = _el('ob-email');
-    if (emailEl && profile.email) emailEl.value = profile.email;
+    if (emailEl) emailEl.value = profile.email || '';
 
-    // Initialise all tag inputs with saved data
-    _tagAliases      = _makeTagInput('ob-aliases-wrap',       'ob-aliases-input',       profile.aliases || []);
-    _tagSubjects     = _makeTagInput('ob-subjects-wrap',      'ob-subjects-input',      profile.subjects || []);
-    _tagCodes        = _makeTagInput('ob-codes-wrap',         'ob-codes-input',         profile.courseCodes || []);
-    _tagCollabs      = _makeTagInput('ob-collaborators-wrap', 'ob-collaborators-input', profile.intelligence?.collaborators || []);
-    _tagRecurring    = _makeTagInput('ob-recurring-wrap',     'ob-recurring-input',     profile.intelligence?.recurringTasks || []);
-    _tagExtraAliases = _makeTagInput('ob-extra-aliases-wrap', 'ob-extra-aliases-input', profile.intelligence?.additionalAliases || []);
+    if (!_bound) {
+      _tagAliases      = _makeTagInput('ob-aliases-wrap',       'ob-aliases-input',       profile.aliases || []);
+      _tagSubjects     = _makeTagInput('ob-subjects-wrap',      'ob-subjects-input',      profile.subjects || []);
+      _tagCodes        = _makeTagInput('ob-codes-wrap',         'ob-codes-input',         profile.courseCodes || []);
+      _tagCollabs      = _makeTagInput('ob-collaborators-wrap', 'ob-collaborators-input', profile.intelligence?.collaborators || []);
+      _tagRecurring    = _makeTagInput('ob-recurring-wrap',     'ob-recurring-input',     profile.intelligence?.recurringTasks || []);
+      _tagExtraAliases = _makeTagInput('ob-extra-aliases-wrap', 'ob-extra-aliases-input', profile.intelligence?.additionalAliases || []);
 
-    // Bind responsibilities + semesters
-    _bindResponsibilities();
-    _bindSemesters();
+      _bindResponsibilities();
+      _bindSemesters();
+      _bindEvents();
+      _bound = true;
+    } else {
+      // Refill tag inputs from the profile (it may belong to another sign-in)
+      if (_tagAliases)      _tagAliases.values      = [...(profile.aliases || [])];
+      if (_tagSubjects)     _tagSubjects.values     = [...(profile.subjects || [])];
+      if (_tagCodes)        _tagCodes.values        = [...(profile.courseCodes || [])];
+      if (_tagCollabs)      _tagCollabs.values      = [...(profile.intelligence?.collaborators || [])];
+      if (_tagRecurring)    _tagRecurring.values    = [...(profile.intelligence?.recurringTasks || [])];
+      if (_tagExtraAliases) _tagExtraAliases.values = [...(profile.intelligence?.additionalAliases || [])];
+    }
+
+    _editMode = !!opts.edit;
+    _resetScreens();
     _updateRespCount();
 
-    // Bind navigation + other events
-    _bindEvents();
-
-    // Resume from saved step + prefill all fields
-    _resumeFromProfile();
-
-    console.info('%c◈ UniOrg — onboard.js ready', 'color:#c9a84c;font-weight:bold');
+    if (opts.mode) {
+      _modeOnly = true;
+      _resumeFromProfile();
+      _selectSavedMode();
+      _showCompletionScreen();
+    } else {
+      _modeOnly = false;
+      if (opts.edit) UniOrg.profile.update({ onboardingStep: 1 }, { silent: true });
+      _resumeFromProfile();
+    }
+    _updateCompleteButton();
   }
+
+  // Put the page back to "steps showing, completion screen hidden".
+  function _resetScreens() {
+    const completeEl = _el('onboard-complete');
+    if (completeEl) completeEl.classList.remove('active');
+    const navEl = _el('onboard-bottom-nav');
+    if (navEl) navEl.style.display = '';
+    const headerEl = _el('onboard-step-header');
+    if (headerEl) headerEl.style.display = '';
+    const dotsEl = _el('onboard-dots');
+    if (dotsEl) dotsEl.style.display = '';
+    const btn = _el('ob-complete-continue');
+    if (btn) btn.disabled = false;
+  }
+
+  function _selectSavedMode() {
+    const mode = UniOrg.profile.get().mode;
+    if (!mode) return;
+    const radio = _qs(`input[name="onboardMode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+  }
+
+  // Label of the button on the completion screen, which depends on where it leads.
+  function _updateCompleteButton() {
+    const btn = _el('ob-complete-continue');
+    if (!btn) return;
+    btn.textContent = (_editMode || _modeOnly) ? 'Save and return to dashboard →' : 'Continue to API Setup →';
+  }
+
+  let _editMode = false;
+  let _modeOnly = false;
 
   // ══════════════════════════════════════════════════════════════════════════
   //  PUBLIC INTERFACE

@@ -46,6 +46,24 @@
 (function () {
   'use strict';
 
+  // Extracted tasks store confidence as a number (1, 0.65, 0.35) and keep the
+  // reason, source text and involvement inside ai_raw. Older or hand-made
+  // records may use the words high / medium / low. Read both the same way.
+  function _confLevel(task) {
+    const c = task ? task.confidence : null;
+    if (c === null || c === undefined || c === '') return 'high';
+    if (typeof c === 'string' && isNaN(Number(c))) return c.toLowerCase();
+    const n = Number(c);
+    return n >= 0.8 ? 'high' : n >= 0.5 ? 'medium' : 'low';
+  }
+  function _aiMeta(task) {
+    if (!task || !task.ai_raw) return {};
+    if (typeof task.ai_raw === 'object') return task.ai_raw;
+    try { return JSON.parse(task.ai_raw) || {}; } catch (_) { return {}; }
+  }
+  function _involvement(task) { return (task && task.involvement) || _aiMeta(task).involvement || null; }
+
+
   // ── Guards ─────────────────────────────────────────────────────────────────
   if (typeof UniOrg === 'undefined') {
     console.error('[UniOrg] profile.js must be loaded before dashboard.js');
@@ -204,6 +222,15 @@
   //  VIEW SWITCHING
   // ══════════════════════════════════════════════════════════════════════════
 
+  // tags may arrive as an array or as JSON text from the server
+  function _tagList(tags) {
+    if (Array.isArray(tags)) return tags;
+    if (typeof tags === 'string' && tags.trim()) {
+      try { const v = JSON.parse(tags); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+    }
+    return [];
+  }
+
   function _switchView(viewId) {
     if (!ALL_VIEWS.includes(viewId)) viewId = 'duties';
     // Clear batch selection when leaving all-tasks
@@ -287,11 +314,13 @@
     el.dataset.taskId = task.id;
 
     const typeBadge  = `<span class="task-badge type-${_esc(task.type || 'other')}">${_esc(_typeLabel(task.type))}</span>`;
-    const invBadge   = task.involvement
-      ? `<span class="task-badge inv-${_esc(task.involvement)}">${_esc(_invLabel(task.involvement))}</span>`
+    const inv        = _involvement(task);
+    const invBadge   = inv
+      ? `<span class="task-badge inv-${_esc(inv)}">${_esc(_invLabel(inv))}</span>`
       : '';
-    const confBadge  = (task.confidence === 'medium' || task.confidence === 'low')
-      ? `<span class="task-badge conf-${_esc(task.confidence)}">⚠ verify</span>`
+    const conf       = _confLevel(task);
+    const confBadge  = (conf === 'medium' || conf === 'low')
+      ? `<span class="task-badge conf-${_esc(conf)}">⚠ verify</span>`
       : '';
 
     const dlLabel = task.deadline ? _deadlineLabel(task.deadline) : '';
@@ -440,7 +469,7 @@
       const confirmBtn = el.querySelector('.review-confirm-btn');
       if (confirmBtn) confirmBtn.addEventListener('click', async () => {
         try {
-          await UniOrg.api.tasks.update(task.id, { confidence: 'high', status: 'pending' });
+          await UniOrg.api.tasks.update(task.id, { confidence: 1, status: 'pending' });
           if (UniOrg.toast) UniOrg.toast('Task confirmed', 'success', 2000);
           _loadReviewView();
           _updateBadges();
@@ -1053,7 +1082,7 @@
   async function _loadReviewView() {
     try {
       const all    = await UniOrg.api.tasks.getAll();
-      const review = all.filter(t => t.confidence === 'low');
+      const review = all.filter(t => _confLevel(t) === 'low' && !t.archived);
       const list   = _el('review-list');
       const empty  = _el('review-empty');
 
@@ -1186,10 +1215,10 @@
     if (editProfileBtn && !editProfileBtn.dataset.wired) {
       editProfileBtn.dataset.wired = 'true';
       editProfileBtn.addEventListener('click', () => {
-        // Reset onboarding complete flag so the user re-enters the wizard
-        // Keep all existing data — they can skip through steps they don't want to change
-        UniOrg.profile.update({ onboardingComplete: false, onboardingStep: 1 }, { silent: true });
-        if (UniOrg.router) UniOrg.router.go('onboard');
+        // Open the wizard at step 1 with everything filled in. The profile
+        // stays "complete", so leaving half-way never locks the person out
+        // of the dashboard; finishing returns to the dashboard.
+        if (UniOrg.router) UniOrg.router.go('onboard', { edit: true });
       });
     }
 
@@ -1198,7 +1227,8 @@
     if (changeModeBtn && !changeModeBtn.dataset.wired) {
       changeModeBtn.dataset.wired = 'true';
       changeModeBtn.addEventListener('click', () => {
-        if (UniOrg.router) UniOrg.router.go('api-setup');
+        // The mode is chosen on the onboarding completion screen.
+        if (UniOrg.router) UniOrg.router.go('onboard', { mode: true });
       });
     }
 
@@ -1303,9 +1333,9 @@
     }
     const invBadge = _el('detail-inv-badge');
     if (invBadge) {
-      if (task.involvement) {
-        invBadge.className = `task-badge inv-${task.involvement}`;
-        invBadge.textContent = _invLabel(task.involvement);
+      if (_involvement(task)) {
+        invBadge.className = `task-badge inv-${_involvement(task)}`;
+        invBadge.textContent = _invLabel(_involvement(task));
         invBadge.style.display = '';
       } else {
         invBadge.style.display = 'none';
@@ -1355,7 +1385,7 @@
     const collabRow = _el('detail-collab-row');
     const collabs   = Array.isArray(task.involved_with)
       ? task.involved_with
-      : (task.tags || []).filter(tg => tg.startsWith('with:')).map(tg => tg.slice(5));
+      : _tagList(task.tags).filter(tg => typeof tg === 'string' && tg.startsWith('with:')).map(tg => tg.slice(5));
     if (collabs.length > 0) {
       if (collabRow) collabRow.style.display = '';
       _text('detail-collabs', collabs.join(', '));
@@ -1386,18 +1416,22 @@
 
     // Source text
     const srcSection = _el('detail-source-section');
-    if (task.source_text) {
+    const meta = _aiMeta(task);
+    const sourceText = task.source_text || meta.source_text || '';
+    const confReason = task.confidence_reason || meta.confidence_reason || '';
+    if (sourceText) {
       if (srcSection) srcSection.style.display = '';
-      _text('detail-source-text', task.source_text);
+      _text('detail-source-text', sourceText);
     } else {
       if (srcSection) srcSection.style.display = 'none';
     }
 
     // Confidence reason (medium or low only)
     const confSection = _el('detail-confidence-section');
-    if ((task.confidence === 'medium' || task.confidence === 'low') && task.confidence_reason) {
+    const confLvl = _confLevel(task);
+    if ((confLvl === 'medium' || confLvl === 'low') && confReason) {
       if (confSection) confSection.style.display = '';
-      _text('detail-confidence-reason', task.confidence_reason);
+      _text('detail-confidence-reason', confReason);
     } else {
       if (confSection) confSection.style.display = 'none';
     }
@@ -1498,7 +1532,7 @@
         t.deadline && t.deadline < today &&
         t.status !== 'done' && t.status !== 'cancelled'
       );
-      const review  = all.filter(t => t.confidence === 'low');
+      const review  = all.filter(t => _confLevel(t) === 'low' && !t.archived);
 
       const overdueBadge = _el('badge-overdue');
       if (overdueBadge) {
@@ -1675,16 +1709,14 @@
 
   async function _logout() {
     try {
-      if (window.supabase) {
-        const sb = window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey);
-        await sb.auth.signOut();
+      if (UniOrg.router && UniOrg.router.logout) {
+        await UniOrg.router.logout();
+        return;
       }
+      const sb = UniOrg.getSupabase();
+      if (sb) await sb.auth.signOut();
       UniOrg.api.clearAllLocal();
-      if (UniOrg.router && UniOrg.router.go) {
-        UniOrg.router.go('/pages/auth.html');
-      } else {
-        window.location.reload();
-      }
+      window.location.reload();
     } catch (err) {
       if (UniOrg.toast) UniOrg.toast('Could not sign out completely. Please refresh the page.', 'error');
     }

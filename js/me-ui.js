@@ -48,7 +48,7 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   const DEBOUNCE_MS = (UNIORG_CONFIG && UNIORG_CONFIG.aiLoop && UNIORG_CONFIG.aiLoop.debounceMs) || 800;
-  const AI_MODEL    = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-4-20250514';
+  const AI_MODEL    = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS  = 500;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -142,19 +142,20 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
         body: JSON.stringify({
           model:      AI_MODEL,
           max_tokens: MAX_TOKENS,
+          thinking:   UNIORG_CONFIG.extraction.thinking,
           system:     _buildParsePrompt(),
           messages:   [{ role: 'user', content: userText }],
         }),
       });
       if (!resp.ok) return null;
       const data = await resp.json();
-      return data.content?.[0]?.text || null;
+      return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('') || null;
     }
 
     // Team mode via Edge Function
     try {
       const sb = window.supabase
-        ? window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey)
+        ? UniOrg.getSupabase()
         : null;
       if (!sb) return null;
       const { data: s } = await sb.auth.getSession();
@@ -171,7 +172,6 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
           mode: 'parse',
           systemPrompt: _buildParsePrompt(),
           userMessage:  userText,
-          userId:       profile.id,
         }),
       });
       if (!resp.ok) return null;

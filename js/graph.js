@@ -62,7 +62,7 @@
 
   function _sb() {
     if (window.supabase && UNIORG_CONFIG && UNIORG_CONFIG.supabaseUrl) {
-      return window.supabase.createClient(UNIORG_CONFIG.supabaseUrl, UNIORG_CONFIG.supabaseKey);
+      return UniOrg.getSupabase();
     }
     return null;
   }

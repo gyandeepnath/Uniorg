@@ -14,13 +14,14 @@
  *              Loaded only after successful authentication.
  *              All data operations hit Supabase directly using the admin token.
  *
- * Security model:
- *   - Admin credentials verified server-side via Supabase RLS + Edge Function
- *     OR against a 'super_admins' table with a hashed password column.
- *   - The anon key is used for reads that RLS allows.
- *   - Sensitive writes are gated by the admin_token in sessionStorage.
- *   - Admin credentials are NEVER stored in localStorage.
- *   - Token is cleared on sign-out and on tab close (sessionStorage).
+ * Security model (v9, see supabase/schema.sql "ADMIN SESSIONS"):
+ *   - admin_login(username, password) checks the password in the database
+ *     (bcrypt) and returns a session token that expires after 12 hours.
+ *   - Every admin read and write is a database function that takes that
+ *     token and refuses without a valid one. The panel never reads or writes
+ *     tables directly, so row security stays closed to the public key.
+ *   - The token lives in sessionStorage only (cleared on tab close) and is
+ *     revoked on sign-out.
  *
  * Supabase tables used:
  *   super_admins        id, username, password_hash, added_by, last_login, created_at
@@ -160,27 +161,33 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  //  AUDIT LOG WRITER
-  //  Every admin action is logged to admin_audit_log.
+  //  ADMIN CALLS
+  //  Every admin action goes through a database function that checks the
+  //  session token. The functions write the audit trail themselves.
   // ══════════════════════════════════════════════════════════════════════════
 
-  async function _audit(action, targetType, targetId, detail) {
-    if (!_adminId) return;
-    try {
-      const sb = _getSupabase();
-      if (!sb) return;
-      // Use RPC wrapper — direct inserts to admin_audit_log are blocked by RLS (SEC-1b fix)
-      await sb.rpc('write_admin_audit', {
-        p_admin_id:    String(_adminId),
-        p_action:      action,
-        p_target_type: targetType || null,
-        p_target_id:   String(targetId || ''),
-        p_detail:      detail || null,
-      });
-    } catch (err) {
-      // Non-fatal
-      console.warn('[Admin] Audit log write failed:', err);
+  function _token() {
+    const s = _loadSession();
+    return (s && s.token) || '';
+  }
+
+  /** Call an admin function with the session token; throws on any error. */
+  async function _rpc(name, args) {
+    const sb = _getSupabase();
+    if (!sb) throw new Error('Could not connect to the server.');
+    const { data, error } = await sb.rpc(name, Object.assign({ p_token: _token() }, args || {}));
+    if (error) {
+      if (error.code === '28000' || /session expired/i.test(error.message || '')) {
+        _clearSession();
+        _toast('Your admin session has ended. Please sign in again.', 'error');
+        setTimeout(() => { window.location.href = 'index.html'; }, 1200);
+      }
+      if (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || '')) {
+        error.message = 'The database is missing the admin functions. Run supabase/schema.sql in the Supabase SQL Editor.';
+      }
+      throw error;
     }
+    return data;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -211,7 +218,7 @@
 
     // Check if already authenticated
     const session = _loadSession();
-    if (session && session.id) {
+    if (session && session.token) {
       window.location.href = 'dashboard.html';
     }
 
@@ -245,32 +252,29 @@
       const sb = _getSupabase();
       if (!sb) throw new Error('Could not connect to the server.');
 
-      // Hash the password client-side before sending to the RPC.
-      // verify_admin_credentials() compares hashes server-side —
-      // the raw password_hash column is never returned to the client (SEC-1 fix).
-      const hash = await _hashPassword(password);
-
-      // Use the secure RPC instead of direct table query.
-      // RLS blocks all direct anon access to super_admins.
-      const { data, error } = await sb.rpc('verify_admin_credentials', {
-        p_username:      username.toLowerCase(),
-        p_password_hash: hash,
+      // The password goes over HTTPS and is checked in the database
+      // (bcrypt). The stored hash never leaves the server.
+      const { data, error } = await sb.rpc('admin_login', {
+        p_username: username.toLowerCase(),
+        p_password: password,
       });
 
-      if (error || !data || data.length === 0) {
+      if (error) {
+        if (/too many attempts/i.test(error.message || '')) {
+          _showLoginError('Too many attempts. Try again in 15 minutes.');
+        } else if (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || '')) {
+          _showLoginError('The database is missing the admin sign-in. Run supabase/schema.sql in the Supabase SQL Editor first.');
+        } else {
+          _showLoginError('Could not sign in. Please try again.');
+        }
+        return;
+      }
+      if (!data || !data.token) {
         _showLoginError('Incorrect username or password.');
         return;
       }
 
-      const admin = data[0];
-
-      // Update last_login via secure RPC (no direct table write needed)
-      await sb.rpc('update_admin_last_login', { p_admin_id: admin.id });
-
-      // Save session
-      _saveSession({ id: admin.id, username: admin.username, addedBy: admin.added_by });
-
-      // Navigate to dashboard
+      _saveSession({ id: data.id, username: data.username, addedBy: data.added_by, token: data.token });
       window.location.href = 'dashboard.html';
 
     } catch (err) {
@@ -293,26 +297,6 @@
     if (el) { el.textContent = msg; el.classList.remove('hidden'); }
   }
 
-  /**
-   * Verify a plaintext password against a stored SHA-256 hex hash.
-   * NOTE: SHA-256 is used here for simplicity in a browser environment.
-   * For production, use bcrypt via a Supabase Edge Function.
-   */
-  async function _verifyPassword(plain, hash) {
-    try {
-      const encoder = new TextEncoder();
-      const data    = encoder.encode(plain);
-      const hashBuf = await crypto.subtle.digest('SHA-256', data);
-      const hashHex = Array.from(new Uint8Array(hashBuf))
-        .map(b => b.toString(16).padStart(2, '0'))
-        .join('');
-      return hashHex === hash;
-    } catch {
-      // Fallback: plain text comparison (development only)
-      return plain === hash;
-    }
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   //  PHASE 2 — DASHBOARD INIT
   // ══════════════════════════════════════════════════════════════════════════
@@ -320,7 +304,8 @@
   async function _initDashboard() {
     // Auth gate
     const session = _loadSession();
-    if (!session || !session.id) {
+    if (!session || !session.token) {
+      _clearSession();
       window.location.href = 'index.html';
       return;
     }
@@ -395,34 +380,14 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   async function _loadOverview() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     try {
-      // Institutions count
-      const { count: instCount } = await sb
-        .from('institutions')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'active');
-      _text('stat-institutions', instCount ?? '—');
+      const o = await _rpc('admin_overview');
+      _text('stat-institutions', o.active_institutions ?? '—');
+      _text('stat-users', o.users ?? '—');
+      const pendingCount = o.pending_count || 0;
+      _text('stat-pending', pendingCount);
+      _renderPendingTable(o.pending || []);
 
-      // Users count
-      const { count: userCount } = await sb
-        .from('user_profiles')
-        .select('id', { count: 'exact', head: true });
-      _text('stat-users', userCount ?? '—');
-
-      // Pending institutions
-      const { data: pending, count: pendingCount } = await sb
-        .from('institutions')
-        .select('id, name, admin_name, admin_email, domain, created_at', { count: 'exact' })
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false })
-        .limit(10);
-      _text('stat-pending', pendingCount ?? '0');
-      _renderPendingTable(pending || []);
-
-      // Badge on nav
       const badge = _el('pending-institutions-badge');
       if (badge) {
         if (pendingCount > 0) {
@@ -434,18 +399,11 @@
         }
       }
 
-      // API calls today
-      const today = new Date().toISOString().slice(0, 10);
-      const { data: apiToday } = await sb
-        .from('api_usage_log')
-        .select('call_count')
-        .eq('call_date', today);
-      const todayTotal = (apiToday || []).reduce((s, r) => s + (r.call_count || 0), 0);
-      _text('stat-api-today', todayTotal.toLocaleString());
+      _text('stat-api-today', Number(o.api_today || 0).toLocaleString());
 
     } catch (err) {
       console.error('[Admin] Overview load error:', err);
-      _toast('Could not load overview data.', 'error');
+      _toast(err && err.message && /schema\.sql/.test(err.message) ? err.message : 'Could not load overview data.', 'error');
     }
   }
 
@@ -477,19 +435,11 @@
   }
 
   async function _loadInstitutions() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const tbody = _el('institutions-tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
     try {
-      const { data } = await sb
-        .from('institutions')
-        .select('id, name, domain, status, mode, admin_name, created_at')
-        .order('created_at', { ascending: false });
-
-      _allInstitutions = data || [];
+      _allInstitutions = (await _rpc('admin_institutions')) || [];
       _renderInstitutionsTable(_allInstitutions);
 
       // Populate users filter dropdown
@@ -562,21 +512,15 @@
   }
 
   async function _loadUsers() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const tbody = _el('users-tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
     try {
-      const { data } = await sb
-        .from('user_profiles')
-        .select('id, full_name, email, institution_id, department, mode, created_at')
-        .order('created_at', { ascending: false })
-        .limit(200);
-
+      if (!_allInstitutions.length) {
+        try { _allInstitutions = (await _rpc('admin_institutions')) || []; } catch (_) {}
+      }
       // Store in module-level cache so the search handler can filter without re-fetching
-      _currentUsersData = data || [];
+      _currentUsersData = (await _rpc('admin_users', { p_limit: 500 })) || [];
       _renderUsersTable(_currentUsersData);
 
     } catch (err) {
@@ -628,9 +572,6 @@
   }
 
   async function _loadApiUsage() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const tbody = _el('api-usage-tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
@@ -638,13 +579,11 @@
       const today     = new Date().toISOString().slice(0, 10);
       const monthStart = today.slice(0, 7) + '-01';
 
-      const { data } = await sb
-        .from('api_usage_log')
-        .select('institution_id, call_date, call_count')
-        .gte('call_date', monthStart)
-        .order('call_date', { ascending: false });
-
-      const rows = data || [];
+      if (!_allInstitutions.length) {
+        try { _allInstitutions = (await _rpc('admin_institutions')) || []; } catch (_) {}
+      }
+      const allRows = (await _rpc('admin_api_usage', { p_since: null })) || [];
+      const rows = allRows.filter(r => r.call_date >= monthStart);
 
       // Group by institution
       const byInst = {};
@@ -655,11 +594,8 @@
       });
 
       // All-time total
-      const { data: allTime } = await sb
-        .from('api_usage_log')
-        .select('institution_id, call_count');
       const allTimeByInst = {};
-      (allTime || []).forEach(r => {
+      allRows.forEach(r => {
         allTimeByInst[r.institution_id] = (allTimeByInst[r.institution_id] || 0) + (r.call_count || 0);
       });
 
@@ -703,23 +639,17 @@
   }
 
   async function _loadAdmins() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const tbody = _el('admins-tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
     try {
-      // Direct super_admins select is blocked by RLS — use the list RPC
-      const { data, error } = await sb.rpc('list_super_admins');
-
-      if (error) {
-        // RPC not deployed yet — show instruction
-        if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty">Run schema.sql to enable admin management.</td></tr>`;
+      let rows;
+      try {
+        rows = (await _rpc('admin_list_admins')) || [];
+      } catch (e) {
+        if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty">${_esc(e.message || 'Could not load admins.')}</td></tr>`;
         return;
       }
-
-      const rows = data || [];
 
       if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty">No admins found.</td></tr>`;
@@ -755,16 +685,8 @@
   }
 
   async function _loadFeatureFlags() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     try {
-      const { data } = await sb
-        .from('feature_flags')
-        .select('key, value');
-
-      const flags = {};
-      (data || []).forEach(r => { flags[r.key] = r.value; });
+      const flags = (await _rpc('admin_flags')) || {};
 
       // Apply to toggles — fall back to defaults from config if not in DB
       const defaults = {
@@ -801,9 +723,6 @@
   }
 
   async function _saveFeatureFlags() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const flagMap = {
       'maintenance':    _el('flag-maintenance')?.checked || false,
       'realtimeSync':   _el('flag-realtime')?.checked || false,
@@ -815,18 +734,7 @@
     _setLoading('save-flags-btn', true, 'Saving…');
 
     try {
-      for (const [key, value] of Object.entries(flagMap)) {
-        await sb.from('feature_flags').upsert({
-          key,
-          value,
-          updated_by: _adminId,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'key' });
-      }
-
-      await _audit('update_feature_flags', 'feature_flags', null,
-        JSON.stringify(flagMap)
-      );
+      await _rpc('admin_set_flags', { p_flags: flagMap });
 
       // Reflect maintenance mode
       if (flagMap['maintenance']) {
@@ -846,27 +754,22 @@
   }
 
   async function _loadAudit() {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     const tbody = _el('audit-tbody');
     if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty"><div class="admin-loading"><div class="admin-spinner"></div> Loading…</div></td></tr>`;
 
     try {
       const search = (_val('audit-search') || '').toLowerCase();
 
-      // Direct admin_audit_log select is blocked by RLS — use the read RPC
-      const { data, error } = await sb.rpc('read_admin_audit', {
-        p_offset: (_auditPage - 1) * AUDIT_PAGE,
-        p_limit:  AUDIT_PAGE,
-      });
-
-      if (error) {
-        tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty">Run schema.sql to enable audit trail.</td></tr>`;
+      let rows;
+      try {
+        rows = (await _rpc('admin_read_audit', {
+          p_offset: (_auditPage - 1) * AUDIT_PAGE,
+          p_limit:  AUDIT_PAGE,
+        })) || [];
+      } catch (e) {
+        if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="admin-table-empty">${_esc(e.message || 'Could not load the audit trail.')}</td></tr>`;
         return;
       }
-
-      const rows = data || [];
 
       let filtered = rows;
       if (search) filtered = filtered.filter(r =>
@@ -909,15 +812,9 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   window._adminReviewInstitution = async function (instId) {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     try {
-      const { data } = await sb
-        .from('institutions')
-        .select('*')
-        .eq('id', instId)
-        .single();
+      _allInstitutions = (await _rpc('admin_institutions')) || [];
+      const data = _allInstitutions.find(i => i.id === instId);
 
       if (!data) { _toast('Institution not found.', 'error'); return; }
 
@@ -969,12 +866,8 @@
   };
 
   async function _approveInstitution(instId, name) {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     try {
-      await sb.from('institutions').update({ status: 'active' }).eq('id', instId);
-      await _audit('approve_institution', 'institution', instId, name);
+      await _rpc('admin_set_institution_status', { p_institution_id: instId, p_status: 'active' });
       _closeModal('modal-institution-review');
       _toast(`"${name}" approved and activated.`, 'success');
       await _switchView(_currentView === 'overview' ? 'overview' : 'institutions');
@@ -984,12 +877,8 @@
   }
 
   async function _rejectInstitution(instId, name) {
-    const sb = _getSupabase();
-    if (!sb) return;
-
     try {
-      await sb.from('institutions').update({ status: 'rejected' }).eq('id', instId);
-      await _audit('reject_institution', 'institution', instId, name);
+      await _rpc('admin_set_institution_status', { p_institution_id: instId, p_status: 'rejected' });
       _closeModal('modal-institution-review');
       _toast(`"${name}" rejected.`, 'info');
       await _switchView(_currentView === 'overview' ? 'overview' : 'institutions');
@@ -1004,9 +893,7 @@
       `This will prevent all users of "${name}" from accessing UniOrg. Their data remains intact. You can reactivate at any time.`,
       'SUSPEND',
       async () => {
-        const sb = _getSupabase();
-        await sb.from('institutions').update({ status: 'inactive' }).eq('id', instId);
-        await _audit('suspend_institution', 'institution', instId, name);
+        await _rpc('admin_set_institution_status', { p_institution_id: instId, p_status: 'inactive' });
         _toast(`"${name}" suspended.`, 'info');
         await _loadInstitutions();
       }
@@ -1014,11 +901,8 @@
   };
 
   window._adminActivateInstitution = async function (instId, name) {
-    const sb = _getSupabase();
-    if (!sb) return;
     try {
-      await sb.from('institutions').update({ status: 'active' }).eq('id', instId);
-      await _audit('activate_institution', 'institution', instId, name);
+      await _rpc('admin_set_institution_status', { p_institution_id: instId, p_status: 'active' });
       _toast(`"${name}" activated.`, 'success');
       await _loadInstitutions();
     } catch (err) {
@@ -1036,11 +920,7 @@
       `This will clear the onboarding profile for "${displayName}". Their account and task data remain intact. They will be asked to complete onboarding again.`,
       'RESET',
       async () => {
-        const sb = _getSupabase();
-        await sb.from('user_profiles')
-          .update({ onboarding_complete: false })
-          .eq('id', userId);
-        await _audit('reset_user_profile', 'user', userId, displayName);
+        await _rpc('admin_reset_user', { p_user_id: userId });
         _toast(`Profile reset for "${displayName}".`, 'success');
         await _loadUsers();
       }
@@ -1069,48 +949,17 @@
     _setLoading('modal-add-admin-submit', true, 'Adding…');
 
     try {
-      const sb = _getSupabase();
-
-      // Hash password first
-      const hash = await _hashPassword(password);
-
-      // Use verify_admin_credentials to check if username already exists
-      // (returns a row only if credentials match — here we use a dummy hash
-      //  so it only returns if the username+hash match; instead we try insert
-      //  and let the UNIQUE constraint reject duplicates)
-      // Direct table access is blocked by RLS — use write_admin_audit-style approach:
-      // We call the add_admin Edge Function if available, or show a Supabase SQL hint.
-      //
-      // For now: attempt via a security-definer RPC add_super_admin if it exists.
-      // If not deployed yet, show a manual SQL instruction.
-      const { error } = await sb.rpc('add_super_admin', {
-        p_username:      username.toLowerCase(),
-        p_password_hash: hash,
-        p_added_by:      _adminUser?.username || String(_adminId),
-      });
-
-      if (error) {
-        // If the RPC doesn't exist yet, show the manual SQL instruction
-        if (error.message && error.message.includes('does not exist')) {
-          _show('new-admin-err');
-          _text('new-admin-err',
-            'Run this SQL in Supabase to add the admin:\n' +
-            `INSERT INTO super_admins (username, password_hash, added_by) ` +
-            `VALUES ('${username.toLowerCase()}', '${hash}', '${_adminUser?.username || 'admin'}');`
-          );
-          _setLoading('modal-add-admin-submit', false);
-          return;
-        }
-        if (error.message && error.message.includes('unique')) {
-          _show('new-admin-err');
-          _text('new-admin-err', 'That username is already taken.');
-          _setLoading('modal-add-admin-submit', false);
-          return;
-        }
-        throw error;
+      try {
+        await _rpc('admin_add_admin', {
+          p_username: username.toLowerCase(),
+          p_password: password,
+        });
+      } catch (error) {
+        _show('new-admin-err');
+        _text('new-admin-err', (error && error.message) || 'Could not add admin. Please try again.');
+        _setLoading('modal-add-admin-submit', false);
+        return;
       }
-
-      await _audit('add_admin', 'super_admin', username, `Added by ${_adminUser?.username}`);
 
       _closeModal('modal-admin-manage');
       _toast(`Admin "${username}" added.`, 'success');
@@ -1135,41 +984,25 @@
       `This will permanently remove Super Admin access for "${username}". This cannot be undone.`,
       'REMOVE',
       async () => {
-        const sb = _getSupabase();
-        const { error } = await sb.rpc('remove_super_admin', { p_admin_id: adminId });
-        if (error) {
-          _toast('Could not remove admin — run schema.sql to enable this feature.', 'error');
+        try {
+          await _rpc('admin_remove_admin', { p_admin_id: adminId });
+        } catch (error) {
+          _toast((error && error.message) || 'Could not remove admin.', 'error');
           return;
         }
-        await _audit('remove_admin', 'super_admin', adminId, username);
         _toast(`"${username}" removed from admin.`, 'info');
         await _loadAdmins();
       }
     );
   };
 
-  async function _hashPassword(plain) {
-    const encoder = new TextEncoder();
-    const data    = encoder.encode(plain);
-    const buf     = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-
   // ══════════════════════════════════════════════════════════════════════════
   //  EXPORT HELPERS
   // ══════════════════════════════════════════════════════════════════════════
 
   async function _exportApiUsageCsv() {
-    const sb = _getSupabase();
-    if (!sb) return;
     try {
-      const { data } = await sb
-        .from('api_usage_log')
-        .select('institution_id, call_date, call_count')
-        .order('call_date', { ascending: false });
-      const rows = data || [];
+      const rows = (await _rpc('admin_api_usage', { p_since: null })) || [];
       const instMap = Object.fromEntries((_allInstitutions || []).map(i => [i.id, i.name]));
       const csv = [
         'Institution,Date,Calls',
@@ -1182,10 +1015,8 @@
   }
 
   async function _exportAuditJson() {
-    const sb = _getSupabase();
-    if (!sb) return;
     try {
-      const { data } = await sb.rpc('read_admin_audit', { p_offset: 0, p_limit: 10000 });
+      const data = await _rpc('admin_read_audit', { p_offset: 0, p_limit: 10000 });
       _downloadFile(`uniorg-admin-audit-${_today()}.json`, JSON.stringify(data || [], null, 2), 'application/json');
     } catch (err) {
       _toast('Could not export audit trail.', 'error');
@@ -1246,7 +1077,7 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   async function _logout() {
-    await _audit('logout', 'session', _adminId, null);
+    try { await _rpc('admin_logout'); } catch (_) { /* already ended */ }
     _clearSession();
     window.location.href = 'index.html';
   }
