@@ -88,6 +88,8 @@
     'image/jpeg':                                        'image',
     'image/jpg':                                         'image',
     'image/png':                                         'image',
+    'image/webp':                                        'image',
+    'text/plain':                                        'text',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'excel',
     'application/vnd.ms-excel':                          'excel',
     'text/csv':                                          'excel',
@@ -99,6 +101,8 @@
     jpg:  'image',
     jpeg: 'image',
     png:  'image',
+    webp: 'image',
+    txt:  'text',
     xlsx: 'excel',
     xls:  'excel',
     csv:  'excel',
@@ -1016,7 +1020,7 @@ If no relevant tasks are found, return an empty array: []`;
       if (!fileType) {
         return _fail(null,
           `"${file.name}" is not a supported file type. ` +
-          'UniOrg accepts: PDF, JPG, PNG, XLSX, XLS, CSV, DOCX.',
+          'UniOrg accepts: PDF, JPG, PNG, XLSX, XLS, CSV, DOCX, or the text of a message.',
           false
         );
       }
@@ -1048,7 +1052,8 @@ If no relevant tasks are found, return an empty array: []`;
       if (UniOrg.api) {
         docRecord = await UniOrg.api.documents.create({
           filename:  file.name,
-          file_type: fileType,
+          // The documents table allows pdf, image, excel, word or other.
+          file_type: fileType === 'text' ? 'other' : fileType,
           file_size: file.size,
           file_hash: hash,
           status:    'extracting',
@@ -1058,7 +1063,7 @@ If no relevant tasks are found, return an empty array: []`;
         docRecord = {
           id:        (UniOrg.sync ? UniOrg.sync.uuid() : _localUUID()),
           filename:  file.name,
-          file_type: fileType,
+          file_type: fileType === 'text' ? 'other' : fileType,
           status:    'extracting',
         };
       }
@@ -1127,6 +1132,28 @@ If no relevant tasks are found, return an empty array: []`;
 
         progress(50, 'Sending image to Claude…');
         _emit('progress', { pct: 50, message: 'Sending image to Claude…', docId });
+
+      } else if (fileType === 'text') {
+        // ── Plain text: a forwarded or pasted message ─────────────────────
+        progress(15, 'Reading message…');
+
+        let text = '';
+        try { text = (await file.text()).trim(); } catch (_) { text = ''; }
+        if (!text) {
+          return _failDoc(docId, docRecord, 'There was no text in that message.', false);
+        }
+        extractionMode = 'text';
+
+        messages = [
+          {
+            role:    'user',
+            content: 'The following is the text of a message, such as a circular or notice ' +
+                     'forwarded on WhatsApp or by email:\n\n' + text,
+          },
+        ];
+
+        progress(50, 'Sending to Claude…');
+        _emit('progress', { pct: 50, message: 'Sending message to Claude…', docId });
 
       } else if (fileType === 'word') {
         // ── Word document ──────────────────────────────────────────────────

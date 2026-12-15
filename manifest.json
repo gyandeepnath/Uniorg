@@ -1,55 +1,124 @@
 {
   "name": "UniOrg — University Document Intelligence",
   "short_name": "UniOrg",
-  "description": "AI-powered document intelligence for university faculty. Extract tasks from PDFs, timetables, and circulars. Works offline.",
-  "start_url": "/index.html",
-  "scope": "/",
+  "description": "Turn university circulars, timetables and notices into a task list. Share files to it straight from WhatsApp.",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0c0c10",
-  "theme_color": "#c9a84c",
+  "background_color": "#f5f4f2",
+  "theme_color": "#4a6fa5",
   "lang": "en",
   "dir": "ltr",
-  "categories": ["education", "productivity", "utilities"],
-
+  "categories": [
+    "education",
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "assets/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "assets/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-
-  "_icons_note": "Place icon-192.png and icon-512.png in assets/icons/ before publishing. Use https://maskable.app or Figma to generate them. The app works without icons but the PWA install prompt will not show.",
-
   "shortcuts": [
     {
       "name": "Add Task",
       "short_name": "Add Task",
       "description": "Quickly add a new task in plain language",
-      "url": "/?shortcut=add-task"
+      "url": "./?shortcut=add-task",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Dashboard",
       "short_name": "Dashboard",
       "description": "View your task dashboard",
-      "url": "/?shortcut=dashboard"
+      "url": "./?shortcut=dashboard",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Upload Document",
       "short_name": "Upload",
       "description": "Upload a document for AI task extraction",
-      "url": "/?shortcut=upload"
+      "url": "./?shortcut=upload",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ],
-
   "prefer_related_applications": false,
-  "related_applications": []
+  "related_applications": [],
+  "id": "./",
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "application/pdf",
+            ".pdf",
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".webp",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".docx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel",
+            ".xlsx",
+            ".xls",
+            "text/csv",
+            ".csv",
+            "text/plain",
+            ".txt"
+          ]
+        }
+      ]
+    }
+  }
 }

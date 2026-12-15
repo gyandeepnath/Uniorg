@@ -1957,6 +1957,102 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  //  SHARED AND PASTED ITEMS (WhatsApp share menu, Ctrl+V on laptops)
+  // ══════════════════════════════════════════════════════════════════════════
+
+  async function _handleText(text, label) {
+    const problem = UniOrg.share ? UniOrg.share.checkText(text) : null;
+    if (problem) {
+      if (UniOrg.toast) UniOrg.toast(problem, 'error');
+      return;
+    }
+    const file = UniOrg.share
+      ? UniOrg.share.textToFile(text, label)
+      : new File([String(text).trim()], (label || 'Message') + '.txt', { type: 'text/plain' });
+    await _processFile(file);
+  }
+
+  /** Picks up anything shared to UniOrg from another app (see js/share.js). */
+  async function _consumeShare() {
+    if (!UniOrg.share || !UniOrg.share.takePending) return;
+    let shared = null;
+    try { shared = await UniOrg.share.takePending(); } catch (_) { shared = null; }
+    if (!shared) return;
+    if (shared.error) {
+      if (UniOrg.toast) UniOrg.toast('UniOrg couldn\u2019t receive what you shared. Please try sharing it again.', 'error');
+      return;
+    }
+    _switchView('upload');
+    if (shared.files && shared.files.length) {
+      await _handleFiles(shared.files);
+    } else if (shared.text) {
+      await _handleText(shared.text, 'Shared message');
+    }
+  }
+
+  function _anyModalOpen() {
+    return ['extraction-overlay', 'confirm-modal-backdrop', 'visibility-modal-backdrop',
+            'revisions-modal-backdrop', 'task-detail-backdrop']
+      .some(id => { const el = _el(id); return el && el.classList.contains('open'); });
+  }
+
+  /** Ctrl+V on the Upload view: a copied photo, file or message text. */
+  function _onPaste(e) {
+    if (_currentView !== 'upload') return;
+    const page = _el('page-dashboard');
+    if (page && !page.classList.contains('active')) return;   // signed out, or on another page
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+    if (_anyModalOpen()) return;
+
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const files = Array.from(cd.files || []).filter(f => f && f.size > 0);
+    if (files.length) {
+      e.preventDefault();
+      _handleFiles(files);
+      return;
+    }
+    const text = cd.getData('text/plain');
+    if (text && text.trim()) {
+      e.preventDefault();
+      _handleText(text, 'Pasted message');
+    }
+  }
+
+  /** The line under the upload box that says how to bring circulars in from WhatsApp. */
+  function _renderShareHint() {
+    const box = _el('upload-share-hint');
+    if (!box) return;
+    const ua        = navigator.userAgent || '';
+    const isAndroid = /Android/i.test(ua);
+    const isIOS     = /iPhone|iPad|iPod/i.test(ua) ||
+                      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isMac     = /Macintosh/i.test(ua) && !isIOS;
+    const installed = UniOrg.share && UniOrg.share.isInstalled && UniOrg.share.isInstalled();
+    const canPrompt = UniOrg.share && UniOrg.share.canInstall && UniOrg.share.canInstall();
+
+    let text;
+    if (isAndroid && installed) {
+      text = 'From WhatsApp: open the circular, tap Share and pick UniOrg.';
+    } else if (isAndroid) {
+      text = canPrompt
+        ? 'From WhatsApp: install UniOrg on this phone, and it will appear when you tap Share on a circular.'
+        : 'From WhatsApp: in Chrome\u2019s menu, tap Add to home screen or Install app. UniOrg then appears when you tap Share on a circular.';
+    } else if (isIOS) {
+      text = 'From WhatsApp: tap Share on the circular, then Save to Files or Save to Photos, and upload it here.';
+    } else {
+      text = `From WhatsApp or mail on this computer: drag the file here, or copy a photo or message and press ${isMac ? '\u2318V' : 'Ctrl+V'}.`;
+    }
+
+    const msg = box.querySelector('.upload-share-text');
+    if (msg) msg.textContent = text;
+    const btn = box.querySelector('.upload-install-btn');
+    if (btn) btn.hidden = !(isAndroid && !installed && canPrompt);
+    box.hidden = false;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   //  LOGOUT
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -2186,6 +2282,19 @@
         fileInput.value = ''; // allow re-upload of same file
       });
     }
+
+    document.addEventListener('paste', _onPaste);
+
+    const installBtn = _el('upload-install-btn');
+    if (installBtn) installBtn.addEventListener('click', async () => {
+      if (!UniOrg.share || !UniOrg.share.promptInstall) return;
+      const outcome = await UniOrg.share.promptInstall();
+      if (outcome === 'accepted' && UniOrg.toast) {
+        UniOrg.toast('UniOrg is on your home screen. In WhatsApp, tap Share on a circular and pick UniOrg.', 'success');
+      }
+      _renderShareHint();
+    });
+    UniOrg.events.on('share:install-changed', _renderShareHint);
 
     // ── Changelog filters ─────────────────────────────────────────────────
     const clFilter = _el('changelog-filter-trigger');
@@ -2551,6 +2660,8 @@
 
     _switchView(startView);
     _updateBadges();
+    _renderShareHint();
+    _consumeShare();
 
     console.info(
       '%c◈ UniOrg — dashboard.js ready',

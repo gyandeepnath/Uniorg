@@ -12,6 +12,8 @@
   <meta name="apple-mobile-web-app-title" content="UniOrg" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Epilogue:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -4792,6 +4794,42 @@ select.field option {
   flex-wrap: wrap;
   justify-content: center;
 }
+
+.upload-share-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--gold-border);
+  border-radius: 10px;
+  background: var(--gold-glow);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.upload-share-hint[hidden] { display: none; }
+.upload-share-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--gold);
+}
+.upload-share-text { flex: 1 1 220px; }
+.upload-install-btn {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: var(--gold);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.upload-install-btn[hidden] { display: none; }
+.upload-install-btn:hover { background: var(--gold-light); border-color: var(--gold-light); }
 
 .upload-type-pill {
   padding: 3px 10px;
@@ -9851,7 +9889,7 @@ kbd {
           <input
             type="file"
             id="upload-file-input"
-            accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv,.docx"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.docx,.txt"
             multiple
             aria-hidden="true"
             tabindex="-1"
@@ -9872,8 +9910,19 @@ kbd {
             <span class="upload-type-pill">CSV</span>
             <span class="upload-type-pill">JPG / PNG</span>
             <span class="upload-type-pill">DOCX</span>
+            <span class="upload-type-pill">Message text</span>
           </div>
           <button class="upload-browse-btn" id="upload-browse-btn" type="button">Browse files</button>
+        </div>
+
+        <!-- How to bring circulars in from WhatsApp (text set by dashboard.js for each device) -->
+        <div class="upload-share-hint" id="upload-share-hint" hidden>
+          <svg class="upload-share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+            <line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/>
+          </svg>
+          <span class="upload-share-text"></span>
+          <button class="upload-install-btn" id="upload-install-btn" type="button" hidden>Install UniOrg</button>
         </div>
 
         <!-- Documents list -->
@@ -11061,17 +11110,18 @@ kbd {
   <script src="js/sync.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=7"></script>
-  <script src="js/extractor.js?v=7"></script>
+  <script src="js/extractor.js?v=8"></script>
   <script src="js/excel.js?v=7"></script>
   <script src="js/changelog.js?v=7"></script>
   <script src="js/manual-entry.js?v=7"></script>
   <script src="js/me-ui.js?v=7"></script>
   <script src="js/onboard.js?v=7"></script>
   <script src="js/api-setup.js?v=7"></script>
-  <script src="js/dashboard.js?v=7"></script>
+  <script src="js/dashboard.js?v=8"></script>
 
   <!-- Graph & feature modules — after existing modules, before router -->
   <script src="js/momentum.js?v=7"></script>
+  <script src="js/share.js?v=8"></script>
   <script src="js/clashes.js?v=7"></script>
   <script src="js/revisions.js?v=7"></script>
   <script src="js/related.js?v=7"></script>
