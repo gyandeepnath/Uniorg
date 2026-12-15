@@ -124,6 +124,7 @@
 
   // Pending extraction state (tasks + doc waiting for visibility choice)
   let _pendingExtraction = null;      // { tasks, doc }
+  let _pendingRevisions  = null;      // Promise of UniOrg.revisions pairs for the last upload
 
   // Confirm modal callback
   let _confirmCallback   = null;
@@ -1612,6 +1613,103 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  //  REVISED CIRCULARS (UniOrg.revisions, js/revisions.js — optional module)
+  //  After an upload, list each new task that looks like one the user already
+  //  has, with what changed, and let them update the old task or keep both.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  async function _showRevisionsIfAny() {
+    const p = _pendingRevisions;
+    _pendingRevisions = null;
+    if (!p) return;
+    let pairs = [];
+    try { pairs = await p; } catch (_) { pairs = []; }
+    if (!pairs || !pairs.length) return;
+    _showRevisionsModal(pairs);
+  }
+
+  function _showRevisionsModal(pairs) {
+    const list = _el('revisions-list');
+    const backdrop = _el('revisions-modal-backdrop');
+    if (!list || !backdrop) return;
+    const nUpd = pairs.filter(p => p.kind === 'update').length;
+    const nDup = pairs.length - nUpd;
+    const bits = [];
+    if (nUpd) bits.push(`changes ${nUpd} task${nUpd === 1 ? '' : 's'} you already have`);
+    if (nDup) bits.push(`repeats ${nDup} task${nDup === 1 ? '' : 's'} you already have`);
+    _text('revisions-modal-sub', `This document ${bits.join(' and ')}. Choose what to keep.`);
+
+    list.innerHTML = '';
+    pairs.forEach(pair => list.appendChild(_renderRevisionRow(pair)));
+    backdrop.classList.add('open');
+  }
+
+  function _hideRevisionsModal() {
+    const backdrop = _el('revisions-modal-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+  }
+
+  function _renderRevisionRow(pair) {
+    const R   = UniOrg.revisions;
+    const row = document.createElement('div');
+    row.className = 'revision-row ' + pair.kind;
+
+    let body;
+    if (pair.kind === 'update') {
+      body = pair.changes.map(c =>
+        `<div class="revision-change"><span class="revision-field">${_esc(R.fieldLabel(c.field))}</span>` +
+        `<span class="revision-from">${_esc(R.valueLabel(c.field, c.from))}</span>` +
+        `<span class="revision-arrow" aria-hidden="true">→</span>` +
+        `<span class="revision-to">${_esc(R.valueLabel(c.field, c.to))}</span></div>`
+      ).join('');
+    } else {
+      body = `<div class="revision-same">Already in your list with the same date${pair.oldTask.deadline_time ? ', time' : ''}${pair.oldTask.venue ? ' and venue' : ''}.</div>`;
+    }
+    const oldStatus = pair.oldTask.status === 'in_progress' ? ' (in progress)' : '';
+    const primary   = pair.kind === 'update' ? 'Update my task' : 'Remove new copy';
+
+    row.innerHTML = `
+      <div class="revision-title">${_esc(pair.oldTask.title || 'Untitled task')}${_esc(oldStatus)}</div>
+      ${pair.newTask.title && pair.newTask.title !== pair.oldTask.title
+        ? `<div class="revision-newtitle">New document calls it: ${_esc(pair.newTask.title)}</div>` : ''}
+      ${body}
+      <div class="revision-actions">
+        <button type="button" class="btn-secondary revision-keep">Keep both</button>
+        <button type="button" class="btn-primary revision-apply">${primary}</button>
+      </div>
+      <div class="revision-result" aria-live="polite"></div>`;
+
+    const keepBtn  = row.querySelector('.revision-keep');
+    const applyBtn = row.querySelector('.revision-apply');
+    const result   = row.querySelector('.revision-result');
+    const settle   = (msg) => {
+      row.classList.add('settled');
+      row.querySelector('.revision-actions').remove();
+      result.textContent = msg;
+    };
+
+    keepBtn.addEventListener('click', () => settle('Kept both.'));
+    applyBtn.addEventListener('click', async () => {
+      applyBtn.disabled = keepBtn.disabled = true;
+      try {
+        if (pair.kind === 'update') {
+          await R.apply(pair);
+          settle('Updated. The new copy was removed.');
+        } else {
+          await R.removeCopy(pair);
+          settle('New copy removed.');
+        }
+        _updateBadges();
+      } catch (err) {
+        console.error('[Dashboard] revision apply error:', err);
+        applyBtn.disabled = keepBtn.disabled = false;
+        result.textContent = 'That didn\'t work. Please try again.';
+      }
+    });
+    return row;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   //  CONFIRM MODAL
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -2152,11 +2250,17 @@
       });
     });
 
+    const revDoneBtn = _el('revisions-done-btn');
+    if (revDoneBtn) revDoneBtn.addEventListener('click', _hideRevisionsModal);
+
     const visCancelBtn  = _el('visibility-cancel-btn');
     if (visCancelBtn) visCancelBtn.addEventListener('click', () => {
+      // The extractor has already saved the tasks (as private); this button
+      // keeps them that way rather than pretending to discard them.
       _hideVisibilityModal();
-      // Discard pending extraction tasks
-      if (UniOrg.toast) UniOrg.toast('Tasks discarded. Upload again to save.', 'default', 3000);
+      if (UniOrg.toast) UniOrg.toast('Saved as private. You can change who sees a task in its panel.', 'default', 3500);
+      _switchView('duties');
+      _showRevisionsIfAny();
     });
 
     const visConfirmBtn = _el('visibility-confirm-btn');
@@ -2167,20 +2271,10 @@
       _hideVisibilityModal();
 
       try {
-        // Save tasks with chosen visibility
-        const tasksWithVis = tasks.map(t => Object.assign({}, t, { visibility }));
-        if (UniOrg.api.tasks.bulkCreate) {
-          await UniOrg.api.tasks.bulkCreate(tasksWithVis);
-        } else {
-          for (const t of tasksWithVis) {
-            await UniOrg.api.tasks.create(t);
-          }
-        }
-
-        // Log extraction
-        if (doc) {
-          await UniOrg.api.changelog.logExtraction(doc, tasks.length);
-        }
+        // The extractor has already saved these tasks (and logged the
+        // extraction); here only the chosen visibility is applied.
+        const ids = tasks.filter(t => t && t.id && (t.visibility || 'private') !== visibility).map(t => t.id);
+        if (ids.length) await UniOrg.api.tasks.bulkUpdate(ids, { visibility });
 
         if (UniOrg.toast) UniOrg.toast(`◈ ${tasks.length} task${tasks.length !== 1 ? 's' : ''} extracted and saved`, 'success', 4000);
 
@@ -2190,8 +2284,9 @@
 
       } catch (err) {
         console.error('[Dashboard] save extracted tasks error:', err);
-        if (UniOrg.toast) UniOrg.toast('Could not save tasks. Please try again.', 'error');
+        if (UniOrg.toast) UniOrg.toast('Could not set who sees these tasks. They are saved as private.', 'error');
       }
+      _showRevisionsIfAny();
     });
 
     // ── Confirm modal ─────────────────────────────────────────────────────
@@ -2261,7 +2356,10 @@
           _hideConfirm(); return;
         }
         if (_el('visibility-modal-backdrop') && _el('visibility-modal-backdrop').classList.contains('open')) {
-          _hideVisibilityModal(); return;
+          _hideVisibilityModal(); _showRevisionsIfAny(); return;
+        }
+        if (_el('revisions-modal-backdrop') && _el('revisions-modal-backdrop').classList.contains('open')) {
+          _hideRevisionsModal(); return;
         }
         if (_el('task-detail-backdrop') && _el('task-detail-backdrop').classList.contains('open')) {
           _closeTaskDetail(); return;
@@ -2288,8 +2386,15 @@
       _hideExtractionOverlay();
       const tasks = data.tasks || [];
       const doc   = data.document || null;
+      const docId = data.docId || (doc && doc.id) || null;
+      _pendingRevisions = (UniOrg.revisions && docId)
+        ? UniOrg.revisions.forDocument(docId).catch(() => [])
+        : null;
       if (tasks.length === 0) {
-        if (UniOrg.toast) UniOrg.toast('No tasks found in this document for your profile.', 'info', 4000);
+        if ((data.review || []).length === 0) {
+          if (UniOrg.toast) UniOrg.toast('No tasks found in this document for your profile.', 'info', 4000);
+        }
+        _showRevisionsIfAny();
         return;
       }
       _showVisibilityModal(tasks, doc);
@@ -2313,6 +2418,10 @@
 
     // Amendment detection — extractor found the document updates an existing task (M8 fix)
     UniOrg.events.on('extraction:amendment', (data) => {
+      // js/revisions.js compares the new tasks with existing ones and asks
+      // about each real change after the upload, so this filename-only hint
+      // would only repeat it less precisely.
+      if (UniOrg.revisions) return;
       const count = data && data.count ? data.count : 1;
       const msg   = count === 1
         ? 'This document may update an existing task. Review the extracted results.'

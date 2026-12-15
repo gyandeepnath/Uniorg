@@ -8011,6 +8011,32 @@ kbd {
 .detail-link-item:hover, .detail-link-item:focus-visible { background: var(--surface-3); border-color: var(--border-2); }
 .detail-link-title { font-size: 0.84rem; line-height: 1.35; overflow-wrap: anywhere; }
 .detail-link-meta { font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); }
+
+/* ── Revised circulars (js/revisions.js) ───────────────────────────────── */
+.revisions-modal { max-height: 86vh; display: flex; flex-direction: column; }
+.revisions-list { display: flex; flex-direction: column; gap: var(--sp-3); overflow-y: auto; margin: var(--sp-4) 0; padding-right: 2px; }
+.revision-row {
+  padding: var(--sp-3); border-radius: var(--r-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-left: 3px solid var(--amber-light);
+}
+.revision-row.duplicate { border-left-color: var(--border-2); }
+.revision-row.settled { opacity: 0.7; }
+.revision-title { font-size: 0.9rem; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }
+.revision-newtitle { font-size: 0.75rem; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.revision-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 6px; font-size: 0.82rem; }
+.revision-field { font-family: var(--font-mono); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); min-width: 44px; }
+.revision-from { color: var(--text-2); text-decoration: line-through; }
+.revision-arrow { color: var(--muted); }
+.revision-to { color: var(--text); font-weight: 600; }
+.revision-same { margin-top: 6px; font-size: 0.82rem; color: var(--text-2); }
+.revision-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap; margin-top: var(--sp-3); }
+.revision-actions button { height: 32px; padding: 0 12px; font-size: 0.78rem; }
+.revision-result { font-size: 0.78rem; color: var(--text-2); margin-top: 6px; }
+.revision-result:empty { display: none; }
+@media (max-width: 520px) {
+  .revisions-modal { padding: var(--sp-5, 20px); }
+}
   </style>
 </head>
 <body>
@@ -10301,8 +10327,22 @@ kbd {
         </div>
       </div>
       <div class="visibility-modal-actions">
-        <button class="btn-secondary" id="visibility-cancel-btn">Cancel</button>
+        <button class="btn-secondary" id="visibility-cancel-btn">Keep private</button>
         <button class="btn-primary" id="visibility-confirm-btn">Save Tasks</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════════
+       REVISED CIRCULAR MODAL (js/revisions.js) — after an upload
+  ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="visibility-modal-backdrop revisions-modal-backdrop" id="revisions-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="revisions-modal-title">
+    <div class="visibility-modal revisions-modal">
+      <div class="visibility-modal-title" id="revisions-modal-title">Updates to tasks you already have</div>
+      <div class="visibility-modal-sub" id="revisions-modal-sub"></div>
+      <div class="revisions-list" id="revisions-list"></div>
+      <div class="visibility-modal-actions">
+        <button class="btn-primary" id="revisions-done-btn">Done</button>
       </div>
     </div>
   </div>
@@ -11026,6 +11066,7 @@ kbd {
   <!-- Graph & feature modules — after existing modules, before router -->
   <script src="js/momentum.js?v=7"></script>
   <script src="js/clashes.js?v=7"></script>
+  <script src="js/revisions.js?v=7"></script>
   <script src="js/watchlist.js?v=7"></script>
   <script src="js/briefing.js?v=7"></script>
   <script src="js/graph-renderer.js?v=7"></script>
