@@ -28,6 +28,7 @@
  *        cap_reached        this month's spending cap is used up
  *        daily_limit        this person used today's allowance
  *        key_invalid        the key on the server was refused
+ *        no_credit          the AI account has no credit left
  *        busy               rate limited by the AI provider
  *        too_large          the document is too big
  *        refused            the AI declined the request
@@ -169,6 +170,9 @@ serve(async (req: Request) => {
       const msg = e?.error?.message ?? '';
       console.error('[extract-tasks] Anthropic', resp.status, msg);
       if (resp.status === 401 || resp.status === 403) return _err('The AI key on the server was refused. The UniOrg admin needs to check it.', 502, 'key_invalid');
+      if (resp.status === 402 || /credit balance|billing|purchase credits/i.test(msg)) {
+        return _err('The AI account has no credit left. The UniOrg admin needs to add credit in the Claude Console.', 402, 'no_credit');
+      }
       if (resp.status === 429 || resp.status === 529) return _err('The AI service is busy. Please try again in a few minutes.', 429, 'busy');
       if (resp.status === 413 || (resp.status === 400 && /too (large|long)|prompt is too long|exceeds/i.test(msg))) {
         return _err('This document is too large to read in one go. Try splitting it into smaller files.', 413, 'too_large');
