@@ -590,9 +590,9 @@
   const APISETUP_PENDING = 'uniorg_apisetup_pending';
 
   function _needsKey(profile) {
-    if (profile.mode === 'team_shared') return false;
-    return !(UniOrg.profile.hasApiKey() ||
-      (profile.mode === 'team_individual' && !!profile.apiKeyRef));
+    // AI uses UniOrg's own shared key on the server, so nobody is sent to
+    // a key page any more. The api-setup page stays reachable but unused.
+    return false;
   }
 
   function _startRouteFor() {

@@ -3,31 +3,48 @@
  * =====================================================
  * Supabase Edge Function. Deno runtime.
  *
+ * Every AI feature in UniOrg (reading uploaded documents, quick add,
+ * manual entry, the daily briefing) calls this one function. The AI key
+ * never reaches the browser.
+ *
  * Two modes:
  *   mode = 'extract'  Full document extraction pipeline.
- *   mode = 'parse'    Lightweight task parsing (manual-entry / me-ui).
+ *   mode = 'parse'    Lightweight task parsing (manual-entry / me-ui / briefing).
  *
  * Request body (JSON):
  * {
- *   mode?:           'extract' | 'parse'   default 'extract'
- *   (who is calling comes from the Authorization: Bearer <session token>
- *    header, never from the body; user_id / userId in the body are ignored)
- *   max_tokens?:     number
- *   system:          string                system prompt
- *   messages:        { role, content }[]   Claude messages array
+ *   mode?:        'extract' | 'parse'   default 'extract'
+ *   max_tokens?:  number                capped on the server
+ *   system:       string                system prompt   (or systemPrompt)
+ *   messages:     { role, content }[]   Claude messages (or userMessage)
  * }
- *
- * The model is fixed on the server (ANTHROPIC_MODEL secret, else the default
- * below) so nobody can spend an institution's key on a pricier model.
+ * Who is calling comes from the Authorization: Bearer <session token>
+ * header, never from the body.
  *
  * Response:
- *   { text: string }   — Claude raw response
- *   { error: string }  — on failure
+ *   200 { text }                 the model's answer
+ *   4xx/5xx { error, code }      code is one of:
+ *        ai_not_configured  no AI key is set on the server yet
+ *        cap_reached        this month's spending cap is used up
+ *        daily_limit        this person used today's allowance
+ *        key_invalid        the key on the server was refused
+ *        busy               rate limited by the AI provider
+ *        too_large          the document is too big
+ *        refused            the AI declined the request
+ *        unreachable        the AI service could not be reached
+ *        auth               sign in again
+ *        bad_request        malformed request
  *
- * Environment secrets (Supabase Dashboard → Settings → Edge Functions):
- *   ANTHROPIC_API_KEY          for team_shared mode
- *   SUPABASE_URL               auto-injected
- *   SUPABASE_SERVICE_ROLE_KEY  auto-injected
+ * Secrets (Supabase Dashboard → Edge Functions → Secrets):
+ *   ANTHROPIC_API_KEY       the one shared key every user's AI calls use
+ *   MONTHLY_CAP_USD         optional, default 5. Spending cap for all users
+ *                           together, per calendar month (UTC).
+ *   DAILY_CALLS_PER_USER    optional, default 150. AI calls per person per day.
+ *   ANTHROPIC_MODEL         optional, default claude-haiku-5-5
+ *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   auto-injected
+ *
+ * If ANTHROPIC_API_KEY is not set, an institution's shared key or a
+ * person's own saved key is used when one exists (older set-ups).
  *
  * Deploy:
  *   supabase functions deploy extract-tasks --no-verify-jwt
@@ -37,17 +54,22 @@
 import { serve }        from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const ANTHROPIC_URL      = 'https://api.anthropic.com/v1/messages';
-const ANTHROPIC_VER      = '2023-06-01';
-// claude-sonnet-4-20250514 was retired on 15 Jun 2026.
-const DEFAULT_MODEL      = Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5';
-const MAX_TOKENS_EXTRACT = 3000;
-const MAX_TOKENS_PARSE   = 600;
+const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+const ANTHROPIC_VER = '2023-06-01';
+const MODEL         = Deno.env.get('ANTHROPIC_MODEL') || 'claude-haiku-5-5';
 
-// Spending cap: how many tokens equal one USD (kept from the live version).
-// claude-sonnet-5-5 costs about $3.60 per 1M tokens at an 80/20 input/output
-// split (~277,000 tokens per USD), so 150,000 stays on the safe side.
-const TOKENS_PER_USD = 150_000;
+const MAX_TOKENS_EXTRACT = 8000;
+const MAX_TOKENS_PARSE   = 800;
+const MAX_TOKENS_LIMIT   = 8000;
+
+const MONTHLY_CAP_USD      = _num(Deno.env.get('MONTHLY_CAP_USD'), 5);
+const DAILY_CALLS_PER_USER = _num(Deno.env.get('DAILY_CALLS_PER_USER'), 150);
+
+// Usage is recorded in api_usage_log.tokens_used as "cost units": one unit is
+// what one token costs at $0.50 per million. So 2,000,000 units = $1.
+// claude-haiku-5-5: $0.10 in / $0.50 out per million tokens for prompts up to
+// 100K tokens, $0.50 / $2.50 beyond that.
+const UNITS_PER_USD = 2_000_000;
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin':  '*',
@@ -57,228 +79,190 @@ const CORS_HEADERS: Record<string, string> = {
 
 function getAdminClient() {
   return createClient(
-    Deno.env.get('SUPABASE_URL')               ?? '',
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')  ?? '',
+    Deno.env.get('SUPABASE_URL')              ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     { auth: { persistSession: false } }
   );
 }
 
 serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: CORS_HEADERS });
-  }
-  if (req.method !== 'POST') {
-    return _err('Method not allowed', 405);
-  }
+  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS_HEADERS });
+  if (req.method !== 'POST')    return _err('Method not allowed', 405, 'bad_request');
 
   // ── Parse body ────────────────────────────────────────────────────────────
   let body: {
-    mode?:           string;
-    max_tokens?:     number;
-    system:          string;
-    messages:        Array<{ role: string; content: unknown }>;
-    userMessage?:    string;
-    systemPrompt?:   string;
+    mode?: string; max_tokens?: number;
+    system?: string; systemPrompt?: string;
+    messages?: Array<{ role: string; content: unknown }>; userMessage?: string;
   };
-
   try { body = await req.json(); }
-  catch { return _err('Invalid JSON in request body', 400); }
+  catch { return _err('Invalid JSON in request body', 400, 'bad_request'); }
 
-  const mode           = body.mode ?? 'extract';
-  const model          = DEFAULT_MODEL;
+  const mode     = body.mode === 'parse' ? 'parse' : 'extract';
+  const system   = body.system ?? body.systemPrompt ?? '';
+  const messages = body.messages ?? (body.userMessage ? [{ role: 'user', content: body.userMessage }] : []);
+  const wanted   = Number(body.max_tokens) || (mode === 'parse' ? MAX_TOKENS_PARSE : MAX_TOKENS_EXTRACT);
+  const max_tokens = Math.max(1, Math.min(MAX_TOKENS_LIMIT, Math.floor(wanted)));
 
-  // Support both field naming conventions (extractor.js vs manual-entry.js)
-  const system   = body.system         ?? body.systemPrompt ?? '';
-  const messages = body.messages       ?? (body.userMessage
-    ? [{ role: 'user', content: body.userMessage }]
-    : []);
-  const max_tokens = body.max_tokens
-    ?? (mode === 'parse' ? MAX_TOKENS_PARSE : MAX_TOKENS_EXTRACT);
+  if (!system) return _err('system prompt is required', 400, 'bad_request');
+  if (!Array.isArray(messages) || !messages.length) return _err('messages array is required', 400, 'bad_request');
 
-  if (!system)                               return _err('system prompt is required', 400);
-  if (!Array.isArray(messages) || !messages.length) return _err('messages array is required', 400);
-
-  // ── Who is calling: the signed-in user's session token ───────────────────
+  // ── Who is calling ────────────────────────────────────────────────────────
   const supabase = getAdminClient();
-  const authHeader = req.headers.get('Authorization') ?? '';
-  const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
-  if (!jwt) return _err('Please sign in again.', 401);
+  const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) return _err('Please sign in again.', 401, 'auth');
   const { data: authData, error: authErr } = await supabase.auth.getUser(jwt);
   const user_id = authData?.user?.id;
-  if (authErr || !user_id) return _err('Your session has ended. Please sign in again.', 401);
+  if (authErr || !user_id) return _err('Your session has ended. Please sign in again.', 401, 'auth');
 
-  // ── Resolve API key ───────────────────────────────────────────────────────
-  let apiKey: string | null = null;
-  let resolvedInstId: string | null = null;
-
+  // ── Which key ─────────────────────────────────────────────────────────────
+  let apiKey: string | null = Deno.env.get('ANTHROPIC_API_KEY') || null;
+  let instId: string | null = null;
   try {
-    const { data: profile, error: profErr } = await supabase
+    const { data: profile } = await supabase
       .from('user_profiles')
-      .select('mode, institution_id, api_key_ref')
+      .select('institution_id, api_key_ref')
       .eq('id', user_id)
-      .single();
+      .maybeSingle();
+    instId = profile?.institution_id ?? null;
 
-    if (profErr || !profile) {
-      return _err('User profile not found. Please complete onboarding.', 403);
+    if (!apiKey && instId) {
+      const { data: inst } = await supabase
+        .from('institutions').select('shared_api_key, status').eq('id', instId).maybeSingle();
+      if (inst?.status === 'active' && inst.shared_api_key) apiKey = inst.shared_api_key;
     }
-
-    const userMode = profile.mode ?? 'personal';
-    resolvedInstId = profile.institution_id ?? null;
-
-    if (userMode === 'team_shared') {
-      if (!resolvedInstId) return _err('Institution not found for shared key mode.', 400);
-
-      const { data: inst, error: instErr } = await supabase
-        .from('institutions')
-        .select('shared_api_key, spending_cap_usd, status')
-        .eq('id', resolvedInstId)
-        .single();
-
-      if (instErr || !inst) return _err('Institution not found.', 404);
-      if (inst.status !== 'active') return _err('Institution account is not active. Contact your administrator.', 403);
-      if (!inst.shared_api_key) return _err('Shared API key not configured. Contact your institution administrator.', 503);
-
-      if (inst.spending_cap_usd) {
-        const cap = await _checkCap(supabase, user_id, resolvedInstId!, inst.spending_cap_usd);
-        if (cap.blocked) return _err('Monthly API limit reached. Contact your institution administrator.', 429);
-      }
-
-      apiKey = inst.shared_api_key;
-
-    } else if (userMode === 'team_individual') {
-      const keyRef = profile.api_key_ref;
-      if (!keyRef) return _err('No API key found. Go to Settings → API Setup to configure your key.', 400);
-
-      // Try to read from Supabase Vault (if keyRef looks like a UUID secret ID).
-      // Falls back to treating keyRef as the raw key value (current behaviour
-      // until Vault is configured — api-setup.js stores the raw key for now).
-      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      if (UUID_RE.test(keyRef)) {
-        try {
-          // Read from Supabase Vault using schema-qualified client (service role)
-          const { data: vaultRow, error: vaultErr } = await (supabase as any)
-            .schema('vault')
-            .from('decrypted_secrets')
-            .select('decrypted_secret')
-            .eq('id', keyRef)
-            .single();
-          if (!vaultErr && vaultRow?.decrypted_secret) {
-            apiKey = vaultRow.decrypted_secret;
-          } else {
-            // Vault row not found — fall back to raw key
-            apiKey = keyRef;
-          }
-        } catch {
-          // Vault not configured — treat keyRef as the raw key
-          apiKey = keyRef;
-        }
-      } else {
-        // keyRef is the raw key directly (current api-setup.js behaviour)
-        apiKey = keyRef;
-      }
-
-    } else {
-      // personal mode — key passed in header by extractor.js
-      const headerKey = req.headers.get('x-anthropic-key');
-      if (headerKey) {
-        apiKey = headerKey;
-      } else {
-        return _err('No API key for personal mode. Include x-anthropic-key header.', 400);
-      }
-    }
-
+    if (!apiKey && profile?.api_key_ref) apiKey = await _readKeyRef(supabase, profile.api_key_ref);
+    if (!apiKey) apiKey = req.headers.get('x-anthropic-key') || null;
   } catch (e) {
-    console.error('[extract-tasks] Key resolution error:', e);
-    return _err('Server error while resolving API key. Please try again.', 500);
+    console.error('[extract-tasks] key lookup failed:', e);
+  }
+  if (!apiKey) {
+    return _err('AI reading is not switched on yet. The UniOrg admin needs to add the AI key on the server.', 503, 'ai_not_configured');
+  }
+
+  // ── Limits ────────────────────────────────────────────────────────────────
+  try {
+    const lim = await _checkLimits(supabase, user_id);
+    if (lim === 'cap')   return _err('This month\'s AI allowance for UniOrg is used up. It resets on the 1st. You can still add tasks by hand.', 429, 'cap_reached');
+    if (lim === 'daily') return _err('You have used today\'s AI allowance. It resets at midnight (UTC). You can still add tasks by hand.', 429, 'daily_limit');
+  } catch (e) {
+    // Fail closed: if usage can't be read, don't spend.
+    console.error('[extract-tasks] limit check failed:', e);
+    return _err('Could not check the AI allowance just now. Please try again in a minute.', 503, 'unreachable');
   }
 
   // ── Call Anthropic ────────────────────────────────────────────────────────
-  let claudeText: string;
-
+  let text = '';
   try {
     const resp = await fetch(ANTHROPIC_URL, {
       method: 'POST',
       headers: {
         'Content-Type':      'application/json',
-        'x-api-key':         apiKey!,
+        'x-api-key':         apiKey,
         'anthropic-version': ANTHROPIC_VER,
       },
-      body: JSON.stringify({
-        model, max_tokens, system, messages,
-        // plain answer, no reasoning blocks (supported on claude-sonnet-5-5)
-        ...(model.startsWith('claude-sonnet-5-5') ? { thinking: { type: 'between_tools' } } : {}),
-      }),
+      body: JSON.stringify({ model: MODEL, max_tokens, system, messages, ..._thinkingOff(MODEL) }),
     });
 
     if (!resp.ok) {
       const e = await resp.json().catch(() => ({})) as { error?: { message?: string } };
       const msg = e?.error?.message ?? '';
-
-      if (resp.status === 401) return _err('API key is invalid or revoked. Update it in Settings → API Setup.', 401);
-      if (resp.status === 429) return _err('API rate limit reached. Wait a few minutes and try again.', 429);
-      if (resp.status === 400 && msg.includes('too large')) return _err('Document is too large. Try splitting into smaller files.', 400);
-      return _err(`Anthropic API error (${resp.status}). ${msg || 'Please try again.'}`, resp.status);
+      console.error('[extract-tasks] Anthropic', resp.status, msg);
+      if (resp.status === 401 || resp.status === 403) return _err('The AI key on the server was refused. The UniOrg admin needs to check it.', 502, 'key_invalid');
+      if (resp.status === 429 || resp.status === 529) return _err('The AI service is busy. Please try again in a few minutes.', 429, 'busy');
+      if (resp.status === 413 || (resp.status === 400 && /too (large|long)|prompt is too long|exceeds/i.test(msg))) {
+        return _err('This document is too large to read in one go. Try splitting it into smaller files.', 413, 'too_large');
+      }
+      return _err('The AI service had a problem (' + resp.status + '). Please try again.', 502, 'unreachable');
     }
 
     const data = await resp.json() as {
       content?: Array<{ type: string; text?: string }>;
       stop_reason?: string;
-      usage?:   { input_tokens?: number; output_tokens?: number };
+      usage?: { input_tokens?: number; output_tokens?: number;
+                cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
     };
 
-    claudeText = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
-    if (!claudeText && data.stop_reason === 'refusal') {
-      return _err('The AI declined this request. Try rewording it.', 422);
-    }
+    text = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
 
-    // Record usage (fire-and-forget)
-    const tokens = (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0);
-    // The query builder has no .catch(); calling it threw and turned every
-    // successful answer into a 503. then(ok, fail) is supported.
-    supabase.rpc('increment_api_usage', {
-      p_user_id:        user_id,
-      p_institution_id: resolvedInstId,
-      p_tokens:         tokens,
-    }).then(() => {}, () => {/* non-fatal */});
+    // Record usage before deciding the answer, so refused calls still count.
+    const u = data.usage ?? {};
+    const inTok  = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+    const outTok = u.output_tokens ?? 0;
+    const units  = _costUnits(inTok, outTok);
+    await supabase.rpc('increment_api_usage', {
+      p_user_id: user_id, p_institution_id: instId, p_tokens: units,
+    }).then(() => {}, (err: unknown) => console.error('[extract-tasks] usage log failed:', err));
 
+    if (!text && data.stop_reason === 'refusal') return _err('The AI declined this request. Try rewording it.', 422, 'refused');
   } catch (e) {
     console.error('[extract-tasks] Anthropic call error:', e);
-    return _err('Could not reach the AI service. Check your connection and try again.', 503);
+    return _err('Could not reach the AI service. Check your connection and try again.', 503, 'unreachable');
   }
 
-  return new Response(
-    JSON.stringify({ text: claudeText }),
-    { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-  );
+  return new Response(JSON.stringify({ text }), {
+    status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  });
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function _checkCap(
-  supabase: ReturnType<typeof getAdminClient>,
-  userId: string,
-  instId: string,
-  capUsd: number
-): Promise<{ blocked: boolean }> {
-  // Cap is institution-wide — sum tokens across ALL users in the institution this month
-  const capTokens      = capUsd * TOKENS_PER_USD;
-  const monthStart     = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-
-  const { data } = await supabase
-    .from('api_usage_log')
-    .select('tokens_used')
-    .eq('institution_id', instId)
-    .gte('call_date', monthStart.toISOString().slice(0, 10));
-
-  const total = (data ?? []).reduce((s: number, r: { tokens_used?: number }) => s + (r.tokens_used ?? 0), 0);
-  return { blocked: capTokens > 0 && total >= capTokens };
+/** Ask for a plain answer with no reasoning step: cheaper and faster. */
+function _thinkingOff(model: string): Record<string, unknown> {
+  if (model.startsWith('claude-haiku-5-5'))  return { thinking: { type: 'disabled' } };
+  if (model.startsWith('claude-sonnet-5-5')) return { thinking: { type: 'between_tools' } };
+  return {};
 }
 
-function _err(message: string, status: number): Response {
-  return new Response(
-    JSON.stringify({ error: message }),
-    { status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
-  );
+/** Cost of one call in units of $0.50 per million tokens. */
+function _costUnits(inTok: number, outTok: number): number {
+  const long = inTok > 100_000;                // Haiku 5.5 long-prompt pricing
+  const inRate  = long ? 0.50 : 0.10;          // $ per million
+  const outRate = long ? 2.50 : 0.50;
+  return Math.ceil((inTok * inRate + outTok * outRate) / 0.50);
+}
+
+/** 'cap' when the month's spend is used up, 'daily' when this person hit today's call limit. */
+async function _checkLimits(
+  supabase: ReturnType<typeof getAdminClient>, userId: string
+): Promise<'ok' | 'cap' | 'daily'> {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthStart = today.slice(0, 8) + '01';
+
+  const { data, error } = await supabase
+    .from('api_usage_log')
+    .select('user_id, call_date, call_count, tokens_used')
+    .gte('call_date', monthStart);
+  if (error) throw error;
+
+  let monthUnits = 0, todayCalls = 0;
+  for (const r of (data ?? []) as Array<{ user_id: string; call_date: string; call_count?: number; tokens_used?: number }>) {
+    monthUnits += r.tokens_used ?? 0;
+    if (r.user_id === userId && String(r.call_date).slice(0, 10) === today) todayCalls += r.call_count ?? 0;
+  }
+  if (MONTHLY_CAP_USD > 0 && monthUnits >= MONTHLY_CAP_USD * UNITS_PER_USD) return 'cap';
+  if (DAILY_CALLS_PER_USER > 0 && todayCalls >= DAILY_CALLS_PER_USER) return 'daily';
+  return 'ok';
+}
+
+/** Older set-ups stored a person's own key (raw, or as a Vault secret id). */
+async function _readKeyRef(supabase: ReturnType<typeof getAdminClient>, keyRef: string): Promise<string | null> {
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!UUID_RE.test(keyRef)) return keyRef.startsWith('sk-') ? keyRef : null;
+  try {
+    const { data } = await (supabase as any).schema('vault')
+      .from('decrypted_secrets').select('decrypted_secret').eq('id', keyRef).maybeSingle();
+    return data?.decrypted_secret ?? null;
+  } catch { return null; }
+}
+
+function _num(v: string | undefined, dflt: number): number {
+  const n = Number(v);
+  return v !== undefined && v !== '' && Number.isFinite(n) ? n : dflt;
+}
+
+function _err(message: string, status: number, code: string): Response {
+  return new Response(JSON.stringify({ error: message, code }), {
+    status, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  });
 }

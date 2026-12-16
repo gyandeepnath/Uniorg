@@ -25,7 +25,6 @@
     return;
   }
 
-  const AI_MODEL   = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS = 256;
   const OVERLAY_ID = 'uniorg-briefing-overlay';
 
@@ -119,52 +118,11 @@
   }
 
   async function _callAI(systemPrompt) {
-    const profile = UniOrg.profile.get();
-    const mode    = profile.mode;
-
-    if (mode === 'personal') {
-      const apiKey = UniOrg.profile.getApiKey();
-      if (!apiKey) return null;
-      const resp = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type':      'application/json',
-          'x-api-key':         apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true',
-        },
-        body: JSON.stringify({
-          model:      AI_MODEL,
-          max_tokens: MAX_TOKENS,
-          thinking:   UNIORG_CONFIG.extraction.thinking,
-          system:     systemPrompt,
-          messages:   [{ role: 'user', content: 'Give me the one-sentence observation.' }],
-        }),
-      });
-      if (!resp.ok) return null;
-      const data = await resp.json();
-      return ((data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('')).trim();
+    try {
+      return ((await UniOrg.ai.ask(systemPrompt, 'Give me the one-sentence observation.', MAX_TOKENS)) || '').trim() || null;
+    } catch (_) {
+      return null;
     }
-
-    // team modes → Edge Function
-    const supabase = _sb();
-    if (!supabase) return null;
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData && sessionData.session && sessionData.session.access_token;
-    if (!token) return null;
-
-    const resp = await fetch(UNIORG_CONFIG.supabaseUrl + '/functions/v1/extract-tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({
-        mode:          'parse',
-        systemPrompt:  systemPrompt,
-        userMessage:   'Give me the one-sentence observation.',
-      }),
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    return (data.text || '').trim();
   }
 
   async function _getObservation(supabase, userId, todayRow) {

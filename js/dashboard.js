@@ -500,6 +500,9 @@
     } else {
       actionsHtml = `
         <div class="task-card-actions" aria-hidden="true">
+          ${opts.archived ? `<button class="task-action-btn" data-action="restore" data-task-id="${_esc(task.id)}" title="Restore task">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+          </button>` : ''}
           <button class="task-action-btn" data-action="edit"    data-task-id="${_esc(task.id)}" title="Edit task">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
           </button>
@@ -570,11 +573,25 @@
     });
 
     if (!opts.showReviewActions) {
+      // Restore button (archived list only)
+      const restoreBtn = el.querySelector('[data-action="restore"]');
+      if (restoreBtn) restoreBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          await UniOrg.api.tasks.restore(task.id);
+          if (UniOrg.toast) UniOrg.toast(`"${task.title || 'Task'}" is back in your list`, 'success', 2200);
+          _loadAllTasksView();
+          _updateBadges();
+        } catch (err) {
+          if (UniOrg.toast) UniOrg.toast('Could not restore the task. Please try again.', 'error');
+        }
+      });
+
       // Edit button
       const editBtn = el.querySelector('[data-action="edit"]');
       if (editBtn) editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        _openTaskDetail(task.id);
+        _editTask(task.id);
       });
 
       // Delete button
@@ -746,13 +763,15 @@
 
   async function _loadAllTasksView() {
     try {
-      const all    = await UniOrg.api.tasks.getAll({ includeArchived: false });
-      let   tasks  = all;
+      const { status, priority, type, source } = _allTasksFilters;
+      const showArchived = status === 'archived';
+      const everything = await UniOrg.api.tasks.getAll({ includeArchived: showArchived });
+      const all    = showArchived ? everything.filter(t => !t.archived) : everything;
+      let   tasks  = showArchived ? everything.filter(t => t.archived) : all;
       _noteClashes(all);
 
       // Apply filters
-      const { status, priority, type, source } = _allTasksFilters;
-      if (status)   tasks = tasks.filter(t => t.status   === status);
+      if (status && !showArchived) tasks = tasks.filter(t => t.status === status);
       if (priority) tasks = tasks.filter(t => t.priority === priority);
       if (type)     tasks = tasks.filter(t => t.type     === type);
       if (source)   tasks = tasks.filter(t => t.source   === source);
@@ -782,9 +801,7 @@
       });
 
       // Label
-      const label = tasks.length === 1
-        ? '1 task'
-        : `${tasks.length} task${tasks.length !== 1 ? 's' : ''}`;
+      const label = `${tasks.length}${showArchived ? ' archived' : ''} task${tasks.length !== 1 ? 's' : ''}`;
       _text('all-tasks-count-label', label + (_searchQuery ? ` matching "${_searchQuery}"` : ''));
 
       // Clear filter button
@@ -798,14 +815,16 @@
 
       if (tasks.length === 0) {
         empty.style.display = '';
-        _text('all-tasks-empty-title', hasFilter ? 'No matching tasks' : 'No tasks yet');
-        _text('all-tasks-empty-sub', hasFilter
+        _text('all-tasks-empty-title', showArchived ? 'Nothing archived' : hasFilter ? 'No matching tasks' : 'No tasks yet');
+        _text('all-tasks-empty-sub', showArchived
+          ? 'Tasks you archive appear here, where you can restore them.'
+          : hasFilter
           ? 'Try clearing your filters.'
           : 'Upload a document to extract tasks, or add them manually.');
       } else {
         empty.style.display = 'none';
         const page  = tasks.slice(0, _allTasksPage * PAGE_SIZE);
-        page.forEach(t => list.appendChild(_renderTaskCard(t, { selectable: true })));
+        page.forEach(t => list.appendChild(_renderTaskCard(t, showArchived ? { archived: true } : { selectable: true })));
 
         // Load more
         const moreWrap = _el('all-tasks-load-more-wrap');
@@ -1047,7 +1066,7 @@
       try {
         await UniOrg.api.tasks.bulkUpdate(ids, { deadline: newDate });
         if (UniOrg.changelog && UniOrg.changelog.add) {
-          UniOrg.changelog.add({ action: 'task:batch_reschedule', detail: 'Batch rescheduled ' + ids.length + ' tasks to ' + newDate }).catch(() => {});
+          UniOrg.changelog.add({ action: 'task:batch_reschedule', detail: 'Moved ' + ids.length + (ids.length === 1 ? ' task' : ' tasks') + ' to ' + _formatDate(newDate) }).catch(() => {});
         }
         if (UniOrg.toast) UniOrg.toast('Rescheduled ' + ids.length + ' tasks', 'success', 2200);
         _clearSelection();
@@ -1082,7 +1101,7 @@
       try {
         await UniOrg.api.tasks.bulkUpdate(ids, { course_code: course });
         if (UniOrg.changelog && UniOrg.changelog.add) {
-          UniOrg.changelog.add({ action: 'task:batch_move', detail: 'Batch moved ' + ids.length + ' tasks to ' + course }).catch(() => {});
+          UniOrg.changelog.add({ action: 'task:batch_move', detail: 'Moved ' + ids.length + (ids.length === 1 ? ' task' : ' tasks') + ' to ' + course }).catch(() => {});
         }
         if (UniOrg.toast) UniOrg.toast('Moved ' + ids.length + ' tasks to ' + course, 'success', 2200);
         _clearSelection();
@@ -1099,7 +1118,7 @@
     try {
       await UniOrg.api.tasks.bulkUpdate(ids, { priority: priority });
       if (UniOrg.changelog && UniOrg.changelog.add) {
-        UniOrg.changelog.add({ action: 'task:batch_priority', detail: 'Batch set ' + ids.length + ' tasks to ' + priority }).catch(() => {});
+        UniOrg.changelog.add({ action: 'task:batch_priority', detail: 'Set ' + ids.length + (ids.length === 1 ? ' task' : ' tasks') + ' to ' + priority + ' priority' }).catch(() => {});
       }
       if (UniOrg.toast) UniOrg.toast('Set ' + ids.length + ' tasks to ' + priority, 'success', 2200);
       _clearSelection();
@@ -1118,7 +1137,7 @@
     try {
       await UniOrg.api.tasks.bulkUpdate(ids, { status: 'done' });
       if (UniOrg.changelog && UniOrg.changelog.add) {
-        UniOrg.changelog.add({ action: 'task:batch_complete', detail: 'Batch completed ' + ids.length + ' tasks' }).catch(() => {});
+        UniOrg.changelog.add({ action: 'task:batch_complete', detail: 'Marked ' + ids.length + (ids.length === 1 ? ' task' : ' tasks') + ' done' }).catch(() => {});
       }
       if (UniOrg.toast) UniOrg.toast('Completed ' + ids.length + ' tasks', 'success', 2200);
       _clearSelection();
@@ -1151,7 +1170,7 @@
       if (!list) return;
 
       list.innerHTML = '';
-      docs.slice().reverse().forEach(doc => {
+      docs.forEach(doc => {   // newest first
         list.appendChild(_renderDocCard(doc));
       });
     } catch (err) {
@@ -1160,6 +1179,17 @@
   }
 
   /** Render a document card. */
+  /** A document's stored error, worded for a faculty member. */
+  function _docErrorText(doc) {
+    const e = String(doc.error || '');
+    // Older uploads failed with a message about a personal key that no
+    // longer applies: AI reading now uses UniOrg's own key.
+    if (!e || /API Setup|API key|x-anthropic-key/i.test(e)) {
+      return 'UniOrg couldn\u2019t read this file at the time.';
+    }
+    return e;
+  }
+
   function _renderDocCard(doc) {
     const el = document.createElement('div');
     el.className = 'doc-card';
@@ -1168,14 +1198,23 @@
     const ext       = (doc.filename || '').split('.').pop().toLowerCase();
     const iconType  = ['pdf'].includes(ext) ? 'pdf'
       : ['xlsx','xls','csv'].includes(ext) ? 'excel'
-      : ['jpg','jpeg','png'].includes(ext) ? 'image'
+      : ['jpg','jpeg','png','webp'].includes(ext) ? 'image'
       : ['docx'].includes(ext) ? 'word'
       : 'other';
     const iconSvg   = _docIconSvg(iconType);
 
-    const statusPill = `<span class="doc-status-pill ${_esc(doc.extraction_status || 'done')}">${_esc(_docStatusLabel(doc.extraction_status))}</span>`;
-    const taskCount  = doc.task_count != null ? `${doc.task_count} task${doc.task_count !== 1 ? 's' : ''}` : '';
-    const uploadedAt = doc.uploaded_at ? _formatDate(doc.uploaded_at.slice(0, 10)) : '';
+    // An upload left "reading" for more than ten minutes was interrupted.
+    let status = doc.status || 'done';
+    const created = doc.created_at ? new Date(doc.created_at) : null;
+    if ((status === 'extracting' || status === 'pending') && created &&
+        Date.now() - created.getTime() > 10 * 60 * 1000) status = 'failed';
+    const pillClass = status === 'extracting' ? 'processing' : status;
+
+    const statusPill = `<span class="doc-status-pill ${_esc(pillClass)}">${_esc(_docStatusLabel(status))}</span>`;
+    const taskCount  = status === 'done' && doc.task_count != null
+      ? `${doc.task_count} task${doc.task_count !== 1 ? 's' : ''}` : '';
+    const uploadedAt = created && !isNaN(created) ? _formatDate(UniOrg.dates.iso(created)) : '';
+    const failed     = status === 'failed';
 
     el.innerHTML = `
       <div class="doc-icon ${iconType}">${iconSvg}</div>
@@ -1186,6 +1225,11 @@
           ${taskCount ? `<span class="doc-task-count">${_esc(taskCount)}</span>` : ''}
           ${uploadedAt ? `<span>${_esc(uploadedAt)}</span>` : ''}
         </div>
+        ${failed ? `<div class="doc-error">${_esc(_docErrorText(doc))}</div>
+        <div class="doc-fix-row">
+          <button type="button" class="btn-secondary doc-fix-btn" data-action="doc-retry">Try again</button>
+          <button type="button" class="btn-ghost doc-fix-btn" data-action="doc-manual">Add tasks by hand</button>
+        </div>` : ''}
       </div>
       <div class="doc-actions">
         <button class="task-action-btn danger" data-action="doc-delete" data-doc-id="${_esc(doc.id)}" title="Remove document">
@@ -1205,7 +1249,35 @@
       );
     });
 
+    const retryBtn = el.querySelector('[data-action="doc-retry"]');
+    if (retryBtn) retryBtn.addEventListener('click', () => _retryDoc(doc));
+    const manualBtn = el.querySelector('[data-action="doc-manual"]');
+    if (manualBtn) manualBtn.addEventListener('click', () => {
+      if (UniOrg.meUI && UniOrg.meUI.openPanel) UniOrg.meUI.openPanel();
+    });
+
     return el;
+  }
+
+  /** "Try again" on a document that couldn't be read. */
+  async function _retryDoc(doc) {
+    if (!UniOrg.extractor) return;
+    const kept = UniOrg.extractor.canRetry ? await UniOrg.extractor.canRetry(doc.id) : false;
+    if (!kept) {
+      // The file isn't stored in this browser: ask for it again. The same
+      // file reuses this document's record.
+      if (UniOrg.toast) UniOrg.toast(`Choose "${doc.filename}" again to try once more.`, 'info', 4000);
+      const input = _el('upload-file-input');
+      if (input) input.click();
+      return;
+    }
+    _showExtractionOverlay(doc.filename || 'Document');
+    try {
+      await UniOrg.extractor.retry(doc.id);
+    } finally {
+      _hideExtractionOverlay();
+      if (_currentView === 'upload') _loadUploadView();
+    }
   }
 
   function _docIconSvg(type) {
@@ -1220,8 +1292,8 @@
   }
 
   function _docStatusLabel(s) {
-    const MAP = { done: 'Extracted', pending: 'Pending', failed: 'Failed', processing: 'Processing' };
-    return MAP[s] || (s || 'Done');
+    const MAP = { done: 'Read', pending: 'Waiting', failed: 'Couldn\u2019t read', extracting: 'Reading\u2026', processing: 'Reading\u2026' };
+    return MAP[s] || 'Read';
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1338,7 +1410,7 @@
     const apiKeyRow   = _el('s-apikey-row');
     const keyMasked   = _el('s-apikey');
     const keyClearBtn = _el('s-apikey-clear-btn');
-    if (p.mode === 'personal' || p.mode === 'team_individual') {
+    if (false) {   // AI uses UniOrg's shared key: the personal key row stays hidden
       if (apiKeyRow) apiKeyRow.style.display = '';
       const key = UniOrg.profile.getApiKey();
       if (keyMasked) keyMasked.textContent = key ? `sk-ant-…${key.slice(-8)}` : 'Not set';
@@ -1596,6 +1668,12 @@
     // Show panel
     const backdrop = _el('task-detail-backdrop');
     if (backdrop) backdrop.classList.add('open');
+  }
+
+  /** Open the edit form on a task; falls back to the detail view if the form isn't ready. */
+  function _editTask(taskId) {
+    if (UniOrg.meUI && typeof UniOrg.meUI.editTask === 'function' && UniOrg.meUI.editTask(taskId)) return;
+    _openTaskDetail(taskId);
   }
 
   function _closeTaskDetail() {
@@ -2604,13 +2682,6 @@
         if (UniOrg.toast) {
           UniOrg.toast(vis === 'private' ? 'Task set to private' : 'Task shared at ' + vis + ' level', 'success', 2200);
         }
-        if (UniOrg.changelog && UniOrg.changelog.add) {
-          UniOrg.changelog.add({
-            action: 'task:visibility_changed',
-            task_id: _currentTaskId,
-            detail: 'Visibility → ' + vis,
-          }).catch(() => {});
-        }
       } catch (err) {
         if (UniOrg.toast) UniOrg.toast('Could not update visibility.', 'error');
       }
@@ -2630,6 +2701,14 @@
           if (UniOrg.toast) UniOrg.toast('Could not update status. Please try again.', 'error');
         }
       });
+    });
+
+    const detailEdit = _el('detail-edit-btn');
+    if (detailEdit) detailEdit.addEventListener('click', () => {
+      if (!_currentTaskId) return;
+      const id = _currentTaskId;
+      _closeTaskDetail();
+      _editTask(id);
     });
 
     const detailDelete = _el('detail-delete-btn');
@@ -2829,14 +2908,18 @@
     UniOrg.events.on('extraction:error', (data) => {
       _hideExtractionOverlay();
       const msg = data && data.error ? data.error : 'Extraction failed. Please try again.';
-      if (UniOrg.toast) UniOrg.toast(msg, 'error', 5000);
+      const hint = data && data.docId ? ' It\u2019s kept under Upload, where you can try again or add the tasks by hand.' : '';
+      if (UniOrg.toast) UniOrg.toast(msg + hint, 'error', 7000);
+      if (_currentView === 'upload') _loadUploadView();
     });
 
     // Duplicate document
     UniOrg.events.on('extraction:duplicate', (data) => {
       _hideExtractionOverlay();
-      const when = data.firstSeen ? ` on ${_formatDate(data.firstSeen.slice(0,10))}` : '';
-      if (UniOrg.toast) UniOrg.toast(`This document was already uploaded${when}.`, 'info', 4000);
+      const d = data && data.firstSeen ? new Date(data.firstSeen) : null;
+      const when = d && !isNaN(d) ? ` on ${_formatDate(UniOrg.dates.iso(d))}` : '';
+      const msg = (data && data.message) || 'This document was already read.';
+      if (UniOrg.toast) UniOrg.toast(msg.replace(/^This document was already read/, `This document was already read${when}`), 'info', 5000);
     });
 
     // Amendment detection — extractor found the document updates an existing task (M8 fix)

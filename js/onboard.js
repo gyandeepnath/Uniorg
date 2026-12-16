@@ -1079,8 +1079,8 @@
         if (UniOrg.router && UniOrg.router.startRoute) UniOrg.router.startRoute();
         else _go('dashboard');
       } else {
-        // Navigate to API setup
-        _go('api-setup');
+        // AI uses UniOrg's shared key on the server: straight to the dashboard.
+        _go('dashboard');
       }
 
     } catch (err) {
@@ -1306,7 +1306,7 @@
   function _updateCompleteButton() {
     const btn = _el('ob-complete-continue');
     if (!btn) return;
-    btn.textContent = (_editMode || _modeOnly) ? 'Save and return to dashboard →' : 'Continue to API Setup →';
+    btn.textContent = (_editMode || _modeOnly) ? 'Save and return to dashboard →' : 'Go to my dashboard →';
   }
 
   let _editMode = false;

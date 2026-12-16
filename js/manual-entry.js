@@ -46,7 +46,6 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   const DEBOUNCE_MS   = (UNIORG_CONFIG && UNIORG_CONFIG.aiLoop && UNIORG_CONFIG.aiLoop.debounceMs) || 800;
-  const AI_MODEL      = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS    = 600;   // parse response is small
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -218,72 +217,7 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
    * @returns {Promise<string>} raw text response
    */
   async function _callAI(systemPrompt, userMessage) {
-    const profile = UniOrg.profile.get();
-    const mode    = profile.mode;
-
-    // ── Personal mode: direct API call ──────────────────────────────────
-    if (mode === 'personal') {
-      const apiKey = UniOrg.profile.getApiKey();
-      if (!apiKey) throw new Error('No API key found. Please set your Anthropic API key in settings.');
-
-      const resp = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type':         'application/json',
-          'x-api-key':            apiKey,
-          'anthropic-version':    '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true',
-        },
-        body: JSON.stringify({
-          model:      AI_MODEL,
-          max_tokens: MAX_TOKENS,
-          thinking:   UNIORG_CONFIG.extraction.thinking,
-          system:     systemPrompt,
-          messages:   [{ role: 'user', content: userMessage }],
-        }),
-      });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error?.message || `API error ${resp.status}`);
-      }
-
-      const data = await resp.json();
-      return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
-    }
-
-    // ── Team mode: via Supabase Edge Function ────────────────────────────
-    const { supabaseUrl } = UNIORG_CONFIG;
-    const supabase = window.supabase
-      ? UniOrg.getSupabase()
-      : null;
-
-    if (!supabase) throw new Error('Supabase client not available.');
-
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData?.session?.access_token;
-    if (!token) throw new Error('Not authenticated. Please sign in again.');
-
-    const resp = await fetch(`${supabaseUrl}/functions/v1/extract-tasks`, {
-      method: 'POST',
-      headers: {
-        'Content-Type':  'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        mode:         'parse',
-        systemPrompt,
-        userMessage,
-      }),
-    });
-
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.error || `Server error ${resp.status}`);
-    }
-
-    const data = await resp.json();
-    return data.text || '';
+    return UniOrg.ai.ask(systemPrompt, userMessage, MAX_TOKENS);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -755,6 +689,13 @@ If no issues, return: {"conflicts":[],"overloads":[],"dependencies":[],"warnings
         }
       });
     }
+
+    // ── Clear button under the form ───────────────────────────────────────
+    const clearBtn = _el('me-form-cancel-btn');
+    if (clearBtn) clearBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      _resetForm();
+    });
 
     // ── Toggle manual form from "add manually" link ───────────────────────
     const showFormLink = _el('me-show-form-link');

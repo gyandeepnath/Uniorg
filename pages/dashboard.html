@@ -368,6 +368,7 @@
             <option value="in_progress">In Progress</option>
             <option value="done">Done</option>
             <option value="cancelled">Cancelled</option>
+            <option value="archived">Archived</option>
           </select>
           <select class="filter-select" id="filter-priority" aria-label="Filter by priority">
             <option value="">All priorities</option>
@@ -613,7 +614,7 @@
         <div class="view-header">
           <div class="view-title-block">
             <h2 class="view-title">Settings</h2>
-            <p class="view-subtitle">Your profile, operating mode, and data preferences.</p>
+            <p class="view-subtitle">Your profile, AI reading and data preferences.</p>
           </div>
         </div>
 
@@ -860,6 +861,9 @@
       <!-- end task-detail-body -->
 
       <div class="task-detail-footer">
+        <button class="btn-secondary" id="detail-edit-btn" type="button" style="height:34px;padding:0 16px;font-size:0.8rem;">
+          Edit
+        </button>
         <button class="btn-ghost btn-danger" id="detail-delete-btn" style="height:34px;padding:0 14px;font-size:0.8rem;color:var(--red-light);">
           Delete
         </button>

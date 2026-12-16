@@ -48,7 +48,6 @@
   // ══════════════════════════════════════════════════════════════════════════
 
   const DEBOUNCE_MS = (UNIORG_CONFIG && UNIORG_CONFIG.aiLoop && UNIORG_CONFIG.aiLoop.debounceMs) || 800;
-  const AI_MODEL    = (UNIORG_CONFIG && UNIORG_CONFIG.extraction && UNIORG_CONFIG.extraction.model) || 'claude-sonnet-5-5';
   const MAX_TOKENS  = 500;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -58,6 +57,17 @@
   let _parseDebounce    = null;
   let _isParsingNow     = false;
   let _isSaving         = false;
+  let _editingTask      = null;   // task being edited in the panel, or null when adding
+
+  const _SAVE_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+  function _setPanelMode(editing) {
+    const heading = _el('me-panel-heading');
+    if (heading) heading.textContent = editing ? 'Edit task' : 'Add Task';
+    const saveBtn = _el('me-panel-save-btn');
+    if (saveBtn) saveBtn.innerHTML = `${_SAVE_ICON} ${editing ? 'Save changes' : 'Add Task'}`;
+    const backdrop = _el('me-slideover-backdrop');
+    if (backdrop) backdrop.setAttribute('aria-label', editing ? 'Edit task' : 'Add task');
+  }
   let _lastParsed       = null;   // AI-parsed object, pending confirmation
   let _previewConfirmed = false;  // true after first Enter → waiting second Enter
   let _panelOpen        = false;
@@ -123,61 +133,76 @@ Parse the plain-language task below into JSON. Return ONLY valid JSON, no explan
 Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. No date cue→null.`;
   }
 
-  async function _callAI(userText) {
-    const profile = UniOrg.profile.get();
-    const mode    = profile.mode;
+  /**
+   * Read a date and time from plain words without the AI, so quick add keeps
+   * "by Friday" or "on 18 Dec at 10am" even when AI is unavailable.
+   * @returns {{title, deadline, deadline_time, type, priority}}
+   */
+  function _localParse(text) {
+    const D = UniOrg.dates;
+    const today = D.today();
+    const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+    const DAYS   = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    let t = ' ' + String(text || '') + ' ';
+    let deadline = null, time = null;
+    const take = (re) => { const m = re.exec(t); if (m) t = t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length); return m; };
+    const PREP = '(?:\\b(?:by|on|before|due|for|this|coming)\\s+)*';
+    const valid = (y, mo, d) => { const x = new Date(y, mo, d); return x.getMonth() === mo && x.getDate() === d ? D.iso(x) : null; };
+    const nearYear = (mo, d) => {   // no year given: this year, or next if it's more than 2 months past
+      const y = new Date().getFullYear();
+      const iso = valid(y, mo, d);
+      if (iso && iso < D.addDays(today, -60)) return valid(y + 1, mo, d);
+      return iso;
+    };
 
-    if (mode === 'personal') {
-      const apiKey = UniOrg.profile.getApiKey();
-      if (!apiKey) return null;
-
-      const resp = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type':      'application/json',
-          'x-api-key':         apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true',
-        },
-        body: JSON.stringify({
-          model:      AI_MODEL,
-          max_tokens: MAX_TOKENS,
-          thinking:   UNIORG_CONFIG.extraction.thinking,
-          system:     _buildParsePrompt(),
-          messages:   [{ role: 'user', content: userText }],
-        }),
-      });
-      if (!resp.ok) return null;
-      const data = await resp.json();
-      return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('') || null;
+    // time: "at 10am", "10:30 am", "14:00"
+    let m = take(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?=\W)/i) ||
+            take(/\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (m) {
+      let h = +m[1]; const mi = m[2] ? +m[2] : 0; const ap = (m[3] || '').toLowerCase();
+      if (ap.startsWith('p') && h < 12) h += 12;
+      if (ap.startsWith('a') && h === 12) h = 0;
+      if (h < 24 && mi < 60) time = (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
     }
 
-    // Team mode via Edge Function
-    try {
-      const sb = window.supabase
-        ? UniOrg.getSupabase()
-        : null;
-      if (!sb) return null;
-      const { data: s } = await sb.auth.getSession();
-      const token = s?.session?.access_token;
-      if (!token) return null;
+    if ((m = take(new RegExp(PREP + '\\b(\\d{4})-(\\d{2})-(\\d{2})\\b', 'i')))) {
+      deadline = valid(+m[1], +m[2] - 1, +m[3]);
+    } else if ((m = take(new RegExp(PREP + '\\b(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{2,4}))?\\b', 'i')))) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null;
+      deadline = y ? valid(y, +m[2] - 1, +m[1]) : nearYear(+m[2] - 1, +m[1]);   // day/month, as written in India
+    } else if ((m = take(new RegExp(PREP + '\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(' + MONTHS.join('|') + ')[a-z]*\\.?(?:,?\\s+(\\d{4}))?\\b', 'i')))) {
+      const mo = MONTHS.indexOf(m[2].toLowerCase().slice(0, 3));
+      deadline = m[3] ? valid(+m[3], mo, +m[1]) : nearYear(mo, +m[1]);
+    } else if ((m = take(new RegExp(PREP + '\\b(' + MONTHS.join('|') + ')[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b', 'i')))) {
+      const mo = MONTHS.indexOf(m[1].toLowerCase().slice(0, 3));
+      deadline = m[3] ? valid(+m[3], mo, +m[2]) : nearYear(mo, +m[2]);
+    } else if ((m = take(new RegExp(PREP + '\\b(day after tomorrow|tomorrow|tmrw|today|tonight)\\b', 'i')))) {
+      const w = m[1].toLowerCase();
+      deadline = w === 'day after tomorrow' ? D.addDays(today, 2) : (w === 'tomorrow' || w === 'tmrw') ? D.addDays(today, 1) : today;
+    } else if ((m = take(new RegExp(PREP + '\\b(next\\s+)?(' + DAYS.map(d => d.slice(0, 3)).join('|') + ')[a-z]*\\b', 'i')))) {
+      const target = DAYS.findIndex(d => d.startsWith(m[2].toLowerCase()));
+      const now = D.parse(today).getDay();
+      let diff = (target - now + 7) % 7;
+      if (diff === 0) diff = 7;              // "Friday" said on a Friday means next week
+      deadline = D.addDays(today, diff);
+    } else if ((m = take(new RegExp(PREP + '\\bend of (?:the )?month\\b', 'i')))) {
+      const d = D.parse(today); deadline = D.iso(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    }
 
-      const resp = await fetch(`${UNIORG_CONFIG.supabaseUrl}/functions/v1/extract-tasks`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          mode: 'parse',
-          systemPrompt: _buildParsePrompt(),
-          userMessage:  userText,
-        }),
-      });
-      if (!resp.ok) return null;
-      const data = await resp.json();
-      return data.text || null;
-    } catch {
+    const title = t.replace(/\s+(?:by|on|before|due|at|for)\s*$/i, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim().replace(/[,;:-]+$/, '').trim();
+    const lower = String(text || '').toLowerCase();
+    const type = /invigilat/.test(lower) ? 'invigilation' : /\bexam|viva|practical exam|question paper/.test(lower) ? 'exam'
+      : /\bclass|lecture|teach/.test(lower) ? 'class' : /meeting|committee|coordinat/.test(lower) ? 'coordination'
+      : /submit|report|form|marks|attendance/.test(lower) ? 'admin' : 'other';
+    const priority = /urgent|asap|important|!{1,}/.test(lower) ? 'high' : 'medium';
+    return { title: title || String(text || '').trim(), deadline, deadline_time: time, type, priority };
+  }
+
+  async function _callAI(userText) {
+    // Returns null when the AI can't answer; quick add then reads dates itself.
+    try {
+      return (await UniOrg.ai.ask(_buildParsePrompt(), userText, MAX_TOKENS)) || null;
+    } catch (_) {
       return null;
     }
   }
@@ -305,18 +330,18 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
     try {
       const rawResp = await _callAI(text);
       if (!rawResp) {
-        // No AI available — create task directly with title = text
-        _lastParsed = { title: text, type: 'other', priority: 'medium' };
+        // No AI available: read the date and time from the words ourselves.
+        _lastParsed = _localParse(text);
         _showQuickRawPreview(_lastParsed);
         return;
       }
       const clean  = rawResp.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(clean);
+      const parsed = JSON.parse(clean.slice(clean.indexOf('{'), clean.lastIndexOf('}') + 1));
+      if (!parsed || !parsed.title) throw new Error('no title');
       _lastParsed  = parsed;
       _showQuickRawPreview(parsed);
     } catch {
-      // Parse failed — use raw text as title
-      _lastParsed = { title: text, type: 'other', priority: 'medium' };
+      _lastParsed = _localParse(text);
       _showQuickRawPreview(_lastParsed);
     } finally {
       _isParsingNow = false;
@@ -461,7 +486,7 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
               <line x1="12" y1="5" x2="12" y2="19"/>
               <line x1="5"  y1="12" x2="19" y2="12"/>
             </svg>
-            Add Task
+            <span id="me-panel-heading">Add Task</span>
           </div>
           <button class="me-slideover-close-btn" id="me-slideover-close-btn" type="button" aria-label="Close panel">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -643,9 +668,14 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
 
     try {
       const rawResp = await _callAI(text);
-      if (!rawResp) { _hidePanelParseResult(); return; }
+      if (!rawResp) {
+        // No AI: fill what we can read from the words.
+        _applyParsedToPanel(_localParse(text));
+        result.innerHTML = `<div class="me-panel-parse-applied">Date and time filled from your words. Check the fields below.</div>`;
+        return;
+      }
       const clean  = rawResp.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(clean);
+      const parsed = JSON.parse(clean.slice(clean.indexOf('{'), clean.lastIndexOf('}') + 1));
       _applyParsedToPanel(parsed);
       result.innerHTML = `
         <div class="me-panel-parse-applied">
@@ -730,6 +760,39 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
       if (!data.deadline_time) data.deadline_time = null;
       if (!data.involvement)  data.involvement  = null;
 
+      if (_editingTask) {
+        const orig = _editingTask;
+        const fields = ['title','type','priority','deadline','deadline_time','venue','subject','notes','involvement'];
+        const norm = (f, v) => {
+          if (v === undefined || v === null) return f === 'deadline' || f === 'deadline_time' || f === 'involvement' ? null : '';
+          if (f === 'deadline') return String(v).slice(0, 10) || null;
+          if (f === 'deadline_time') return String(v).slice(0, 5) || null;
+          return v;
+        };
+        const changes = {};
+        fields.forEach(f => {
+          const before = norm(f, f === 'involvement' ? (orig.involvement || null) : orig[f]);
+          const after  = norm(f, data[f]);
+          if (before !== after) changes[f] = after;
+        });
+        if (Object.keys(changes).length === 0) {
+          if (UniOrg.toast) UniOrg.toast('No changes to save.', 'info', 2000);
+          _closePanel();
+          return;
+        }
+        const updated = await UniOrg.api.tasks.update(orig.id, changes);
+        if (!updated) throw new Error('Task not found');
+        if (UniOrg.changelog && UniOrg.changelog.logTaskUpdate) {
+          for (const f of Object.keys(changes)) {
+            try { await UniOrg.changelog.logTaskUpdate(updated, f, norm(f, orig[f])); } catch (_) {}
+          }
+        }
+        if (UniOrg.toast) UniOrg.toast('Changes saved', 'success', 2200);
+        UniOrg.events.emit('meUI:task-saved', { task: updated, edited: true });
+        _closePanel();
+        return;
+      }
+
       const saved = await UniOrg.api.tasks.create(data);
 
       if (UniOrg.changelog) {
@@ -744,13 +807,13 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
       _closePanel();
 
     } catch (err) {
-      if (UniOrg.toast) UniOrg.toast('Could not save task. Please try again.', 'error');
+      if (UniOrg.toast) UniOrg.toast(_editingTask ? 'Could not save your changes. Please try again.' : 'Could not save task. Please try again.', 'error');
       console.error('[meUI panel] save error:', err);
     } finally {
       _isSaving = false;
       if (saveBtn) {
         saveBtn.disabled    = false;
-        saveBtn.innerHTML   = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Add Task`;
+        saveBtn.innerHTML   = `${_SAVE_ICON} ${_editingTask ? 'Save changes' : 'Add Task'}`;
       }
     }
   }
@@ -764,6 +827,8 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
     if (!backdrop) return;
 
     _clearPanel();
+    _editingTask = null;
+    _setPanelMode(false);
     backdrop.classList.add('open');
     _panelOpen = true;
 
@@ -787,10 +852,46 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
     UniOrg.events.emit('meUI:opened', {});
   }
 
+  /**
+   * Open the panel on an existing task, with its fields filled in.
+   * Saving updates that task instead of making a new one.
+   * @param {Object|string} taskOrId
+   */
+  function _editTask(taskOrId) {
+    const task = typeof taskOrId === 'string' ? UniOrg.api.tasks.getOne(taskOrId) : taskOrId;
+    const backdrop = _el('me-slideover-backdrop');
+    if (!task || !backdrop) return false;
+    _clearPanel();
+    _editingTask = Object.assign({}, task);
+    let involvement = task.involvement || null;
+    if (!involvement && task.ai_raw) {
+      try { const m = typeof task.ai_raw === 'string' ? JSON.parse(task.ai_raw) : task.ai_raw; involvement = (m && m.involvement) || null; } catch (_) {}
+    }
+    _editingTask.involvement = involvement;
+    _applyParsedToPanel({
+      title:         task.title || '',
+      type:          task.type || 'other',
+      priority:      task.priority || 'medium',
+      deadline:      task.deadline ? String(task.deadline).slice(0, 10) : '',
+      deadline_time: task.deadline_time ? String(task.deadline_time).slice(0, 5) : '',
+      venue:         task.venue || '',
+      subject:       task.subject || '',
+      notes:         task.notes || '',
+      involvement:   involvement || '',
+    });
+    _setPanelMode(true);
+    backdrop.classList.add('open');
+    _panelOpen = true;
+    setTimeout(() => { const t = _el('me-panel-title'); if (t) t.focus(); }, 80);
+    UniOrg.events.emit('meUI:opened', { editing: task.id });
+    return true;
+  }
+
   function _closePanel() {
     const backdrop = _el('me-slideover-backdrop');
     if (backdrop) backdrop.classList.remove('open');
     _panelOpen = false;
+    _editingTask = null;
     UniOrg.events.emit('meUI:closed', {});
   }
 
@@ -860,9 +961,11 @@ Date rules: "Friday"=next Friday, "tomorrow"=next day, "end of month"=last day. 
     openQuickAdd:  _openQuickAdd,
     closeQuickAdd: _closeQuickAdd,
     openPanel:     _openPanel,
+    editTask:      _editTask,
     closePanel:    _closePanel,
   };
 
+  meUI.parseWords = _localParse;   // also used by tests
   UniOrg.meUI = meUI;
 
   UniOrg.events.emit('meUI:ready', {});

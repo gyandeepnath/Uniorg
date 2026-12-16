@@ -73,6 +73,15 @@
     return stamped;
   }
 
+  /** Write a changelog entry without letting a logging failure break the action. */
+  function _logChange(method, ...args) {
+    try {
+      if (!args[0] || !UniOrg.changelog || typeof UniOrg.changelog[method] !== 'function') return;
+      const p = UniOrg.changelog[method](...args);
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) { /* non-fatal */ }
+  }
+
   /** Emit an api:error event and log to console. */
   function _error(method, err) {
     console.error(`[UniOrg.api] ${method} error:`, err);
@@ -182,7 +191,9 @@
      */
     async delete(id) {
       try {
+        const before = UniOrg.sync.getOne(TABLE.TASKS, id);
         const existed = await UniOrg.sync.delete(TABLE.TASKS, id);
+        _logChange('logTaskDelete', before);
         UniOrg.events.emit('api:task-deleted', { id });
         return existed;
       } catch (err) {
@@ -197,7 +208,34 @@
      * @returns {Object|null}
      */
     async archive(id) {
-      return this.update(id, { archived: true, status: 'cancelled' });
+      const before = this.getOne(id);
+      const updated = await this.update(id, { archived: true, status: 'cancelled' });
+      if (updated && UniOrg.changelog && UniOrg.changelog.add) {
+        UniOrg.changelog.add({
+          task_id: id, trigger: 'user_edit', action: 'archive', entity_type: 'task',
+          summary: `Archived task: "${updated.title || 'Untitled'}"`,
+          diff: { before: { archived: false, status: before ? before.status : null } },
+          source: 'user', undoable: false,
+        }).catch(() => {});
+      }
+      return updated;
+    },
+
+    /**
+     * Bring an archived task back to the active list.
+     * @param {string} id
+     * @returns {Object|null}
+     */
+    async restore(id) {
+      const updated = await this.update(id, { archived: false, status: 'pending' });
+      if (updated && UniOrg.changelog && UniOrg.changelog.add) {
+        UniOrg.changelog.add({
+          task_id: id, trigger: 'user_edit', action: 'restore', entity_type: 'task',
+          summary: `Restored task from archive: "${updated.title || 'Untitled'}"`,
+          source: 'user', undoable: false,
+        }).catch(() => {});
+      }
+      return updated;
     },
 
     /**
@@ -207,7 +245,11 @@
      * @returns {Object|null}
      */
     async setStatus(id, status) {
-      return this.update(id, { status });
+      const before = this.getOne(id);
+      const prev = before ? before.status : null;
+      const updated = await this.update(id, { status });
+      if (updated && prev !== status) _logChange('logStatusChange', updated, prev);
+      return updated;
     },
 
     /**
@@ -296,7 +338,19 @@
       if (valid.indexOf(visibility) === -1) {
         throw new Error('Invalid visibility: ' + visibility);
       }
-      return this.update(id, { visibility });
+      const before = this.getOne(id);
+      const updated = await this.update(id, { visibility });
+      if (updated && before && before.visibility !== visibility && UniOrg.changelog && UniOrg.changelog.add) {
+        const label = visibility === 'private' ? 'private (only you)' : 'shared with your ' + visibility;
+        UniOrg.changelog.add({
+          task_id: id, trigger: 'user_edit', action: 'update', entity_type: 'task',
+          field_changed: 'visibility', old_value: before.visibility || 'private', new_value: visibility,
+          summary: `"${updated.title || 'Untitled'}" is now ${label}`,
+          diff: { before: { visibility: before.visibility || 'private' }, after: { visibility } },
+          source: 'user',
+        }).catch(() => {});
+      }
+      return updated;
     },
 
     /**

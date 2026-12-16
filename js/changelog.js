@@ -137,8 +137,18 @@
   /**
    * Build a plain-language summary from raw data when none is provided.
    */
+  const _FIELD_LABELS = {
+    title: 'Title', type: 'Type', priority: 'Priority', deadline: 'Deadline date',
+    deadline_time: 'Deadline time', venue: 'Venue', subject: 'Subject', notes: 'Notes',
+    involvement: 'Involvement', visibility: 'Who can see it', status: 'Status',
+  };
+  function _fieldLabel(f) { return _FIELD_LABELS[f] || String(f).replace(/_/g, ' '); }
+  const _STATUS_LABELS = { pending: 'To do', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
+  function _statusLabel(s) { return _STATUS_LABELS[s] || s; }
+
   function _buildSummary(data) {
     if (data.summary) return data.summary;
+    if (data.detail)  return data.detail;
     const action = data.action || 'changed';
     const entity = data.entity_type || 'item';
     if (action === 'create')        return `Created new ${entity}`;
@@ -152,8 +162,9 @@
         : 'Status updated';
     }
     if (action === 'extract') return `Extracted tasks from document`;
-    if (data.field_changed)   return `"${data.field_changed}" updated`;
-    return `${entity} updated`;
+    if (action === 'restore') return `Restored ${entity} from archive`;
+    if (data.field_changed)   return `${_fieldLabel(data.field_changed)} changed`;
+    return `${entity.charAt(0).toUpperCase() + entity.slice(1)} updated`;
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -335,7 +346,7 @@
           undoable:      false,
         });
         UniOrg.events.emit('changelog:undo-done', { entry, restored: updated });
-        return { ok: true, message: `Status restored to "${oldStatus}".` };
+        return { ok: true, message: `Status restored to "${_statusLabel(oldStatus)}".` };
       }
 
       if (entry.action === 'update') {
@@ -362,12 +373,12 @@
           field_changed: field,
           old_value:     entry.new_value,
           new_value:     oldValue,
-          summary:       `Undid change to "${field}"`,
+          summary:       `Undid change to ${_fieldLabel(field).toLowerCase()}`,
           source:        'user',
           undoable:      false,
         });
         UniOrg.events.emit('changelog:undo-done', { entry, restored });
-        return { ok: true, message: `"${field}" change undone.` };
+        return { ok: true, message: `${_fieldLabel(field)} change undone.` };
       }
 
       return { ok: false, message: 'This type of change cannot be automatically undone.' };
@@ -553,7 +564,7 @@
         field_changed: field,
         old_value:     prev,
         new_value:     task[field],
-        summary:       `Updated "${field}" on task: "${task.title}"`,
+        summary:       `${_fieldLabel(field)} changed on "${task.title}"`,
         diff:          { before: { [field]: prev }, after: { [field]: task[field] } },
         source:        'user',
       });
@@ -574,7 +585,7 @@
         field_changed: 'status',
         old_value:     fromStatus,
         new_value:     task.status,
-        summary:       `"${task.title}": ${fromStatus} → ${task.status}`,
+        summary:       `"${task.title}": ${_statusLabel(fromStatus)} → ${_statusLabel(task.status)}`,
         diff:          { before: { status: fromStatus }, after: { status: task.status } },
         source:        'user',
       });

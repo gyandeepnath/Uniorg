@@ -64,13 +64,9 @@
   const PDFJS_CDN        = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
   const PDFJS_WORKER_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-  const ANTHROPIC_URL    = 'https://api.anthropic.com/v1/messages';
-  const ANTHROPIC_VER    = '2023-06-01';
-
-  /** Supabase Edge Function URL for team modes (Session 10). */
+  /** UniOrg's server-side AI function. It holds the shared key. */
   const EDGE_EXTRACT_URL = `${UNIORG_CONFIG.supabaseUrl}/functions/v1/extract-tasks`;
 
-  const MODEL     = UNIORG_CONFIG.extraction.model;
   const MAX_TOK   = UNIORG_CONFIG.extraction.maxTokens;
   const MAX_PAGES = UNIORG_CONFIG.extraction.maxPages;
   const MIN_TEXT  = UNIORG_CONFIG.extraction.minTextLength;
@@ -118,7 +114,6 @@
   let _pdfLoadProm  = null;
 
   /** Set of file hashes already extracted (in this session). */
-  const _sessionHashes = new Set();
 
   // ══════════════════════════════════════════════════════════════════════════
   //  FILE TYPE DETECTION
@@ -181,17 +176,79 @@
    * @returns {Promise<Object|null>}
    */
   async function _checkDuplicate(hash) {
-    // Check session-level set first (fast)
-    if (_sessionHashes.has(hash)) return { _sessionOnly: true };
-
-    // Check localStorage via UniOrg.api
+    // Only a document that was read successfully counts as a duplicate. A
+    // document that failed (no AI, offline, ...) can be uploaded again and
+    // its record is reused, so the list doesn't fill with failed copies.
     if (!UniOrg.api) return null;
     try {
-      const docs = await UniOrg.api.documents.getAll();
-      return docs.find(d => d.file_hash === hash) || null;
+      const same = (await UniOrg.api.documents.getAll()).filter(d => d.file_hash === hash);
+      const done = same.find(d => d.status === 'done');
+      if (done) return { duplicate: done };
+      const earlier = same.find(d => d.status === 'failed' || d.status === 'extracting' || d.status === 'pending');
+      return earlier ? { retry: earlier } : null;
     } catch (_) {
       return null;
     }
+  }
+
+  // ── Files kept for "Try again" ─────────────────────────────────────────────
+  // When reading a document fails, the file is kept in this browser
+  // (IndexedDB) so the person can try again without finding it again.
+  const _memFiles = new Map();
+  function _idb() {
+    return new Promise((resolve) => {
+      try {
+        if (typeof indexedDB === 'undefined') return resolve(null);
+        const req = indexedDB.open('uniorg-files', 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore('files'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror   = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+  async function _keepFile(docId, file) {
+    _memFiles.set(docId, file);
+    const db = await _idb(); if (!db) return;
+    try {
+      await new Promise((res) => {
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put({ name: file.name, type: file.type, blob: file }, docId);
+        tx.oncomplete = res; tx.onerror = res; tx.onabort = res;
+      });
+    } catch (_) {}
+  }
+  async function _takeFile(docId) {
+    if (_memFiles.has(docId)) return _memFiles.get(docId);
+    const db = await _idb(); if (!db) return null;
+    try {
+      const rec = await new Promise((res) => {
+        const r = db.transaction('files').objectStore('files').get(docId);
+        r.onsuccess = () => res(r.result || null); r.onerror = () => res(null);
+      });
+      if (!rec || !rec.blob) return null;
+      return new File([rec.blob], rec.name, { type: rec.type || rec.blob.type || '' });
+    } catch (_) { return null; }
+  }
+  async function _dropFile(docId) {
+    _memFiles.delete(docId);
+    const db = await _idb(); if (!db) return;
+    try {
+      await new Promise((res) => {
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').delete(docId);
+        tx.oncomplete = res; tx.onerror = res; tx.onabort = res;
+      });
+    } catch (_) {}
+  }
+
+  /** Whether "Try again" can run without asking for the file again. */
+  async function canRetry(docId) { return !!(await _takeFile(docId)); }
+
+  /** Read a failed document again. Returns the same result as extract(). */
+  async function retry(docId, opts) {
+    const file = await _takeFile(docId);
+    if (!file) return { ok: false, needsFile: true, error: 'Please choose the file again to try once more.' };
+    return extract(file, opts);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -503,8 +560,15 @@
     // Weekly rhythm context
     const rhythm = p.intelligence?.weeklyRhythm || '';
 
+    // ── Today's date, so dates without a year and words like "next Monday" resolve ──
+    const now = new Date();
+    const todayLong = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const todayIso  = UniOrg.dates.today();
+
     // ── Assemble prompt ────────────────────────────────────────────────────
     return `You are extracting tasks for ${title}${fullName}, a faculty member in the ${programme} programme at ${institution}, ${department}.
+
+Today is ${todayLong} (${todayIso}). When a date in the document has no year, use the nearest such date that is not more than two months in the past. Resolve words like "tomorrow" or "next Monday" from today. Write every deadline as YYYY-MM-DD.
 
 This person is responsible for:
 ${respList}
@@ -578,131 +642,70 @@ If no relevant tasks are found, return an empty array: []`;
   // ══════════════════════════════════════════════════════════════════════════
 
   /**
-   * Route the Claude API call based on the current operating mode.
-   *
-   *   personal        → Direct browser → api.anthropic.com
-   *   team_individual → Browser → Supabase Edge Function (extracts key server-side)
-   *   team_shared     → Browser → Supabase Edge Function (uses institution key)
-   *
-   * For Sessions 1–9, team modes fall back to direct browser call if the
-   * Edge Function is not yet deployed. Session 10 completes the Edge Function.
+   * Every AI call goes through UniOrg's own server (the extract-tasks edge
+   * function), which holds one shared key. Nobody needs a key of their own.
    *
    * @param {Object[]} messages — Claude messages array
    * @param {string}   systemPrompt
    * @returns {Promise<string>} raw response text from Claude
    */
   async function _callClaude(messages, systemPrompt) {
-    const mode = UniOrg.profile.getField('mode') || 'personal';
-
-    if (mode === 'personal') {
-      return _callClaudeDirect(messages, systemPrompt);
-    }
-
-    // Team modes: try Edge Function first, fall back to direct
-    try {
-      return await _callClaudeViaEdge(messages, systemPrompt);
-    } catch (edgeErr) {
-      console.warn('[UniOrg.extractor] Edge Function unavailable — falling back to direct call:', edgeErr.message);
-      return _callClaudeDirect(messages, systemPrompt);
-    }
+    return _ask({ mode: 'extract', system: systemPrompt, messages, max_tokens: MAX_TOK });
   }
 
   /**
-   * Direct browser → Anthropic API call.
-   * Used for Personal mode. Requires API key in localStorage.
+   * Send one request to the extract-tasks edge function.
+   * Throws an Error whose .code is the server's code (ai_not_configured,
+   * cap_reached, daily_limit, busy, too_large, auth, offline, ...).
    */
-  async function _callClaudeDirect(messages, systemPrompt) {
-    const apiKey = UniOrg.profile.getApiKey();
-    if (!apiKey) {
-      throw new Error(
-        'No API key found. Go to Settings → API Setup to add your Anthropic API key before extracting documents.'
-      );
+  async function _ask(body) {
+    function fail(msg, code) { const e = new Error(msg); e.code = code; return e; }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw fail('You are offline. Connect to the internet to use AI reading.', 'offline');
     }
-
-    const body = JSON.stringify({
-      model:      MODEL,
-      max_tokens: MAX_TOK,
-      thinking:   UNIORG_CONFIG.extraction.thinking,
-      system:     systemPrompt,
-      messages,
-    });
-
-    const response = await fetch(ANTHROPIC_URL, {
-      method:  'POST',
-      headers: {
-        'Content-Type':         'application/json',
-        'x-api-key':            apiKey,
-        'anthropic-version':    ANTHROPIC_VER,
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body,
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      const errMsg  = errData?.error?.message || '';
-
-      if (response.status === 401) {
-        throw new Error(
-          'Your API key is not valid or has been revoked. Go to Settings → API Setup to update it.'
-        );
-      }
-      if (response.status === 429) {
-        throw new Error(
-          'You have reached your Anthropic API rate limit. Wait a few minutes and try again.'
-        );
-      }
-      if (response.status === 400 && errMsg.includes('too large')) {
-        throw new Error(
-          'The document is too large for a single extraction. Try splitting it into smaller files.'
-        );
-      }
-      throw new Error(
-        `Anthropic returned an error (${response.status}). ${errMsg || 'Check your connection and try again.'}`
-      );
-    }
-
-    const data = await response.json();
-    return (data.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
-  }
-
-  /**
-   * Proxy call via Supabase Edge Function.
-   * The Edge Function holds the encrypted API key server-side.
-   * @param {Object[]} messages
-   * @param {string}   systemPrompt
-   * @returns {Promise<string>}
-   */
-  async function _callClaudeViaEdge(messages, systemPrompt) {
-    // The server works out who is calling from the signed-in session, so the
-    // request carries the session token, not the public key.
     const client = UniOrg.getSupabase && UniOrg.getSupabase();
-    if (!client) throw new Error('Not connected. Check your internet connection and try again.');
+    if (!client) throw fail('Not connected. Check your internet connection and try again.', 'offline');
     const { data: sess } = await client.auth.getSession();
     const token = sess && sess.session && sess.session.access_token;
-    if (!token) throw new Error('Your session has ended. Please sign in again.');
+    if (!token) throw fail('Your session has ended. Please sign in again.', 'auth');
 
-    const response = await fetch(EDGE_EXTRACT_URL, {
-      method:  'POST',
-      headers: {
-        'Content-Type':  'application/json',
-        'Authorization': `Bearer ${token}`,
-        'apikey':        UNIORG_CONFIG.supabaseKey,
-      },
-      body: JSON.stringify({
-        max_tokens:    MAX_TOK,
-        system:        systemPrompt,
-        messages,
-      }),
-    });
+    let response;
+    try {
+      response = await fetch(EDGE_EXTRACT_URL, {
+        method:  'POST',
+        headers: {
+          'Content-Type':  'application/json',
+          'Authorization': 'Bearer ' + token,
+          'apikey':        UNIORG_CONFIG.supabaseKey,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch (_) {
+      throw fail('Could not reach UniOrg\'s server. Check your connection and try again.', 'offline');
+    }
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
-      throw new Error(errData?.error || `Edge Function error: ${response.status}`);
+      throw fail(
+        (errData && errData.error) || ('The AI service had a problem (' + response.status + '). Please try again.'),
+        (errData && errData.code) || 'server'
+      );
     }
+    const data = await response.json().catch(() => ({}));
+    return (data && data.text) || '';
+  }
 
-    const data = await response.json();
-    return data?.text || '';
+  /**
+   * Short AI call used by quick add, manual entry and the briefing.
+   * @returns {Promise<string>} the answer text
+   */
+  async function ask(systemPrompt, userMessage, maxTokens) {
+    return _ask({
+      mode: 'parse',
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userMessage }],
+      max_tokens: maxTokens || 800,
+    });
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -806,7 +809,13 @@ If no relevant tasks are found, return an empty array: []`;
       low:    'low',
     };
 
-    const confidence   = (raw.confidence || 'medium').toLowerCase();
+    // The model may answer "high", "High" or a number such as 0.9.
+    let confidence = raw.confidence;
+    if (typeof confidence === 'number' && isFinite(confidence)) {
+      confidence = confidence >= 0.8 ? 'high' : confidence >= 0.5 ? 'medium' : 'low';
+    }
+    confidence = String(confidence || 'medium').toLowerCase().trim();
+    if (!CONF_TO_PRIORITY[confidence]) confidence = 'medium';
     const involvement  = raw.involvement || 'directly_conducts';
     const type         = TYPE_MAP[raw.type] || 'other';
 
@@ -815,7 +824,7 @@ If no relevant tasks are found, return an empty array: []`;
       title:         (raw.title || '').trim().slice(0, 250),
       description:   raw.notes  || '',
       type,
-      priority:      CONF_TO_PRIORITY[confidence] || 'medium',
+      priority:      CONF_TO_PRIORITY[String(raw.priority || '').toLowerCase()] || CONF_TO_PRIORITY[confidence] || 'medium',
       status:        'pending',
       deadline:      _normaliseDate(raw.deadline || raw.date),
       deadline_time: _normaliseTime(raw.time),
@@ -1031,29 +1040,27 @@ If no relevant tasks are found, return an empty array: []`;
       const hash  = await hashFile(file);
       const dupDoc = await _checkDuplicate(hash);
 
-      if (dupDoc && !dupDoc._sessionOnly) {
-        const firstSeen = dupDoc.created_at
-          ? new Date(dupDoc.created_at).toLocaleDateString()
-          : 'previously';
-
-        UniOrg.events.emit('extraction:duplicate', {
-          filename:  file.name,
-          firstSeen,
-        });
-
-        return _fail(null,
-          `This document was already uploaded on ${firstSeen}. ` +
-          'The tasks extracted from it are already in your dashboard.',
-          false
-        );
+      if (dupDoc && dupDoc.duplicate) {
+        const firstSeen = dupDoc.duplicate.created_at || '';
+        const n = dupDoc.duplicate.task_count;
+        const msg = 'This document was already read' +
+          (typeof n === 'number' ? ` and its ${n} task${n === 1 ? '' : 's'} are in your list.` : '.');
+        // One message only: the duplicate event, not an error as well.
+        UniOrg.events.emit('extraction:duplicate', { filename: file.name, firstSeen, docId: dupDoc.duplicate.id, message: msg });
+        return { ok: false, duplicate: true, tasks: [], review: [], document: dupDoc.duplicate, docId: dupDoc.duplicate.id, error: msg };
       }
 
-      // ── Create document record ───────────────────────────────────────────
-      if (UniOrg.api) {
+      // ── Create (or reuse) the document record ────────────────────────────
+      const docFileType = fileType === 'text' ? 'other' : fileType;
+      if (UniOrg.api && dupDoc && dupDoc.retry) {
+        docRecord = (await UniOrg.api.documents.update(dupDoc.retry.id, {
+          filename: file.name, status: 'extracting', error: null,
+        })) || Object.assign({}, dupDoc.retry, { status: 'extracting', error: null });
+      } else if (UniOrg.api) {
         docRecord = await UniOrg.api.documents.create({
           filename:  file.name,
           // The documents table allows pdf, image, excel, word or other.
-          file_type: fileType === 'text' ? 'other' : fileType,
+          file_type: docFileType,
           file_size: file.size,
           file_hash: hash,
           status:    'extracting',
@@ -1063,10 +1070,11 @@ If no relevant tasks are found, return an empty array: []`;
         docRecord = {
           id:        (UniOrg.sync ? UniOrg.sync.uuid() : _localUUID()),
           filename:  file.name,
-          file_type: fileType === 'text' ? 'other' : fileType,
+          file_type: docFileType,
           status:    'extracting',
         };
       }
+      await _keepFile(docRecord.id, file);
 
       const docId = docRecord.id;
       _emit('progress', { pct: 8, message: 'Analysing document…', docId });
@@ -1268,7 +1276,7 @@ If no relevant tasks are found, return an empty array: []`;
       try {
         rawResponse = await _callClaude(messages, systemPrompt);
       } catch (apiErr) {
-        return _failDoc(docId, docRecord, apiErr.message, true);
+        return _failDoc(docId, docRecord, apiErr.message, true, apiErr.code);
       }
 
       progress(80, 'Parsing extracted tasks…');
@@ -1286,6 +1294,7 @@ If no relevant tasks are found, return an empty array: []`;
           });
         }
 
+        await _dropFile(docId);
         _emit('done', { tasks: [], review: [], document: docRecord, docId });
 
         return { ok: true, tasks: [], review: [], document: docRecord, docId };
@@ -1337,8 +1346,7 @@ If no relevant tasks are found, return an empty array: []`;
         savedReview = review;
       }
 
-      // Mark hash as seen this session
-      _sessionHashes.add(hash);
+      await _dropFile(docId);
 
       progress(100, 'Done!');
       _emit('progress', { pct: 100, message: 'Extraction complete.', docId });
@@ -1380,7 +1388,7 @@ If no relevant tasks are found, return an empty array: []`;
     return { ok: false, tasks: [], review: [], document: null, docId, error: msg };
   }
 
-  async function _failDoc(docId, docRecord, msg, recoverable) {
+  async function _failDoc(docId, docRecord, msg, recoverable, code) {
     if (UniOrg.api && docRecord) {
       try {
         await UniOrg.api.documents.update(docRecord.id, {
@@ -1389,8 +1397,8 @@ If no relevant tasks are found, return an empty array: []`;
         });
       } catch (_) {}
     }
-    _emit('error', { error: msg, docId, recoverable });
-    return { ok: false, tasks: [], review: [], document: docRecord, docId, error: msg };
+    _emit('error', { error: msg, docId, recoverable, code: code || null });
+    return { ok: false, tasks: [], review: [], document: docRecord, docId, error: msg, code: code || null };
   }
 
   /** Fallback UUID when UniOrg.sync isn't loaded. */
@@ -1407,6 +1415,8 @@ If no relevant tasks are found, return an empty array: []`;
 
   const extractor = {
     extract,
+    retry,
+    canRetry,
     hashFile,
     isSupported,
 
@@ -1415,13 +1425,13 @@ If no relevant tasks are found, return an empty array: []`;
      * (Profile must be complete + API key present OR team_shared mode.)
      */
     isReady() {
-      const mode = UniOrg.profile.getField('mode');
-      if (mode === 'team_shared') return true;
-      return UniOrg.profile.isComplete() && UniOrg.profile.hasApiKey();
+      // The key lives on the server, so every signed-in person can use AI.
+      return true;
     },
   };
 
   UniOrg.extractor = extractor;
+  UniOrg.ai = { ask: ask };
 
   UniOrg.events.emit('extractor:ready', {});
 

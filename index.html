@@ -5325,6 +5325,29 @@ select.field option {
   flex-shrink: 0;
 }
 
+.doc-error {
+  font-size: 0.75rem;
+  color: var(--red-light);
+  margin-top: var(--sp-2);
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.doc-fix-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.doc-fix-btn {
+  height: 32px;
+  padding: 0 var(--sp-3);
+  font-size: 0.8rem;
+}
+
+.doc-card { align-items: flex-start; }
+
 /* ═══════════════════════════════════════════════════════════════════════════
    15. CHANGELOG VIEW
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -8341,11 +8364,8 @@ kbd {
             </div>
 
             <!-- Remember + Forgot -->
-            <div class="auth-remember-row">
-              <label class="auth-remember">
-                <input type="checkbox" id="login-remember" name="remember" />
-                <span class="auth-remember-label">Remember me</span>
-              </label>
+            <!-- You stay signed in on this device until you sign out, so there is no "Remember me" box. -->
+            <div class="auth-remember-row" style="justify-content:flex-end">
               <button
                 type="button"
                 class="auth-forgot-link"
@@ -9289,7 +9309,7 @@ kbd {
       </div>
 
       <h2 class="onboard-complete-title">Profile complete!</h2>
-      <p class="onboard-complete-sub">Your UniOrg profile is set up. One last step — choose how you want to use UniOrg.</p>
+      <p class="onboard-complete-sub">Your UniOrg profile is set up. AI reading of circulars and duty lists is built in, so there is no key to add.</p>
 
       <!-- Profile preview card -->
       <div class="onboard-profile-preview">
@@ -9301,14 +9321,13 @@ kbd {
         </div>
       </div>
 
-      <!-- Mode selection heading -->
-      <p class="onboard-mode-heading">Choose your operating mode</p>
-
-      <!-- Mode cards -->
-      <div class="onboard-mode-grid" role="radiogroup" aria-label="Operating mode">
+      <!-- Mode choice: no longer shown. AI uses UniOrg's own shared key on the
+           server, so the mode no longer changes anything. Kept hidden so the
+           saved value stays valid. -->
+      <div class="onboard-mode-grid" role="radiogroup" aria-label="Operating mode" hidden style="display:none">
 
         <div class="onboard-mode-option">
-          <input type="radio" name="onboardMode" id="mode-personal" value="personal" checked />
+          <input type="radio" name="onboardMode" id="mode-personal" value="personal" />
           <label class="onboard-mode-card" for="mode-personal">
             <span class="onboard-mode-icon">🖥️</span>
             <span class="onboard-mode-name">Personal Mode</span>
@@ -9317,7 +9336,7 @@ kbd {
         </div>
 
         <div class="onboard-mode-option">
-          <input type="radio" name="onboardMode" id="mode-team-individual" value="team_individual" />
+          <input type="radio" name="onboardMode" id="mode-team-individual" value="team_individual" checked />
           <label class="onboard-mode-card" for="mode-team-individual">
             <span class="onboard-mode-icon">👥</span>
             <span class="onboard-mode-name">Team — Individual Keys</span>
@@ -9343,9 +9362,9 @@ kbd {
         type="button"
         class="btn-primary onboard-complete-continue"
         id="ob-complete-continue"
-        aria-label="Continue to API setup"
+        aria-label="Go to my dashboard"
       >
-        Continue to API Setup →
+        Go to my dashboard →
       </button>
 
     </div>
@@ -9814,6 +9833,7 @@ kbd {
             <option value="in_progress">In Progress</option>
             <option value="done">Done</option>
             <option value="cancelled">Cancelled</option>
+            <option value="archived">Archived</option>
           </select>
           <select class="filter-select" id="filter-priority" aria-label="Filter by priority">
             <option value="">All priorities</option>
@@ -10103,7 +10123,7 @@ kbd {
         <div class="view-header">
           <div class="view-title-block">
             <h2 class="view-title">Settings</h2>
-            <p class="view-subtitle">Your profile, operating mode, and data preferences.</p>
+            <p class="view-subtitle">Your profile, AI reading and data preferences.</p>
           </div>
         </div>
 
@@ -10145,25 +10165,24 @@ kbd {
           </div>
         </div>
 
-        <!-- Operating mode card -->
+        <!-- AI reading card. AI uses UniOrg's own shared key on the server,
+             so there is no mode to choose and no key to add. The old mode and
+             key elements stay hidden so older scripts find them. -->
         <div class="settings-card">
           <div class="settings-card-header">
-            <div class="settings-card-title">Operating Mode</div>
-            <button class="btn-ghost btn-sm" id="s-change-mode-btn" aria-label="Change mode">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-              Change
-            </button>
+            <div class="settings-card-title">AI reading</div>
           </div>
           <div class="settings-row">
-            <span class="settings-row-label">Mode</span>
-            <span class="settings-row-value" id="s-mode">—</span>
+            <span class="settings-row-label">Status</span>
+            <span class="settings-row-value" id="s-ai-status">Built in. No key needed.</span>
           </div>
-          <div class="settings-row" id="s-apikey-row">
-            <span class="settings-row-label">Anthropic API key</span>
-            <div class="api-key-row">
-              <span class="api-key-masked" id="s-apikey">Not set</span>
-              <button class="btn-ghost" id="s-update-key-btn" style="height:28px;padding:0 10px;font-size:0.75rem;">Update</button>
-              <button class="btn-ghost" id="s-apikey-clear-btn" style="height:28px;padding:0 10px;font-size:0.75rem;color:var(--red);display:none;">Clear</button>
+          <div hidden style="display:none">
+            <button class="btn-ghost btn-sm" id="s-change-mode-btn" aria-label="Change mode">Change</button>
+            <span id="s-mode">—</span>
+            <div id="s-apikey-row">
+              <span id="s-apikey">Not set</span>
+              <button id="s-update-key-btn">Update</button>
+              <button id="s-apikey-clear-btn">Clear</button>
             </div>
           </div>
         </div>
@@ -10431,6 +10450,9 @@ kbd {
       <!-- end task-detail-body -->
 
       <div class="task-detail-footer">
+        <button class="btn-secondary" id="detail-edit-btn" type="button" style="height:34px;padding:0 16px;font-size:0.8rem;">
+          Edit
+        </button>
         <button class="btn-ghost btn-danger" id="detail-delete-btn" style="height:34px;padding:0 14px;font-size:0.8rem;color:var(--red-light);">
           Delete
         </button>
@@ -11206,19 +11228,19 @@ kbd {
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 
-  <script src="js/config.js?v=8"></script>
+  <script src="js/config.js?v=9"></script>
   <script src="js/profile.js?v=7"></script>
   <script src="js/sync.js?v=7"></script>
-  <script src="js/api.js?v=7"></script>
+  <script src="js/api.js?v=8"></script>
   <script src="js/auth.js?v=8"></script>
-  <script src="js/extractor.js?v=8"></script>
+  <script src="js/extractor.js?v=9"></script>
   <script src="js/excel.js?v=7"></script>
-  <script src="js/changelog.js?v=7"></script>
-  <script src="js/manual-entry.js?v=7"></script>
-  <script src="js/me-ui.js?v=7"></script>
-  <script src="js/onboard.js?v=7"></script>
+  <script src="js/changelog.js?v=8"></script>
+  <script src="js/manual-entry.js?v=8"></script>
+  <script src="js/me-ui.js?v=8"></script>
+  <script src="js/onboard.js?v=8"></script>
   <script src="js/api-setup.js?v=7"></script>
-  <script src="js/dashboard.js?v=9"></script>
+  <script src="js/dashboard.js?v=10"></script>
 
   <!-- Graph & feature modules — after existing modules, before router -->
   <script src="js/momentum.js?v=7"></script>
@@ -11228,11 +11250,11 @@ kbd {
   <script src="js/revisions.js?v=7"></script>
   <script src="js/related.js?v=7"></script>
   <script src="js/watchlist.js?v=7"></script>
-  <script src="js/briefing.js?v=7"></script>
+  <script src="js/briefing.js?v=8"></script>
   <script src="js/graph-renderer.js?v=7"></script>
   <script src="js/graph.js?v=7"></script>
 
-  <script src="js/router.js?v=7"></script>
+  <script src="js/router.js?v=8"></script>
 
   <script>
   (function () {
