@@ -558,6 +558,16 @@
       const row = Array.isArray(data) ? data[0] : data;
       if (row && row.id) {
         UniOrg.profile.update({ institutionId: row.id }, { silent: true });
+        // Save the link on the server too. Sharing and the shared views are
+        // decided there from user_profiles.institution_id, so a link kept
+        // only on this device never reached colleagues.
+        const uid = UniOrg.profile.getField('id');
+        if (uid) {
+          await sb.from('user_profiles')
+            .update({ institution_id: row.id })
+            .eq('id', uid)
+            .is('institution_id', null);
+        }
       }
     } catch (_) { /* offline or function missing — personal use still works */ }
   }
