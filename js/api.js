@@ -73,6 +73,14 @@
     return stamped;
   }
 
+  /** Put the person's university on a new task or document, so colleagues
+   *  get live updates for what is shared with them. */
+  function _withInstitution(record) {
+    if (record.institution_id) return record;
+    const inst = UniOrg.profile && UniOrg.profile.getField('institutionId');
+    return inst ? Object.assign({}, record, { institution_id: inst }) : record;
+  }
+
   /** Write a changelog entry without letting a logging failure break the action. */
   function _logChange(method, ...args) {
     try {
@@ -152,10 +160,10 @@
      */
     async create(data) {
       try {
-        const task = _stamp(
+        const task = _withInstitution(_stamp(
           Object.assign({}, _taskDefaults, data),
           true
-        );
+        ));
         const saved = await UniOrg.sync.save(TABLE.TASKS, task, 'insert');
         UniOrg.events.emit('api:task-saved', { task: saved });
         return saved;
@@ -548,10 +556,10 @@
      */
     async create(data) {
       try {
-        const doc = _stamp(
+        const doc = _withInstitution(_stamp(
           Object.assign({}, _docDefaults, data),
           true
-        );
+        ));
         const saved = await UniOrg.sync.save(TABLE.DOCUMENTS, doc, 'insert');
         UniOrg.events.emit('api:document-saved', { document: saved });
         return saved;
