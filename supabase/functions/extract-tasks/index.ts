@@ -22,7 +22,7 @@
  * header, never from the body.
  *
  * Response:
- *   200 { text }                 the model's answer
+ *   200 { text, provider }       the model's answer, and 'claude' or 'gemini'
  *   4xx/5xx { error, code }      code is one of:
  *        ai_not_configured  no AI key is set on the server yet
  *        cap_reached        this month's spending cap is used up
@@ -42,10 +42,19 @@
  *                           together, per calendar month (UTC).
  *   DAILY_CALLS_PER_USER    optional, default 150. AI calls per person per day.
  *   ANTHROPIC_MODEL         optional, default claude-haiku-5-5
+ *   GEMINI_API_KEY          optional. A Google Gemini key, used as a stand-in
+ *                           only while Claude can't answer: when no Claude key
+ *                           is set, or the Claude account has no credit left.
+ *                           Claude is always tried first, so UniOrg goes back
+ *                           to Claude by itself once credit is added.
+ *   GEMINI_MODEL            optional, default gemini-3.1-flash-lite (free tier)
  *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   auto-injected
  *
  * If ANTHROPIC_API_KEY is not set, an institution's shared key or a
  * person's own saved key is used when one exists (older set-ups).
+ *
+ * Gemini calls are logged with a call count but zero cost units, because
+ * the free tier costs nothing; they still count toward the daily limit.
  *
  * Deploy:
  *   supabase functions deploy extract-tasks --no-verify-jwt
@@ -58,6 +67,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VER = '2023-06-01';
 const MODEL         = Deno.env.get('ANTHROPIC_MODEL') || 'claude-haiku-5-5';
+const GEMINI_URL    = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const GEMINI_MODEL  = Deno.env.get('GEMINI_MODEL') || 'gemini-3.1-flash-lite';
 
 const MAX_TOKENS_EXTRACT = 8000;
 const MAX_TOKENS_PARSE   = 800;
@@ -137,7 +148,8 @@ serve(async (req: Request) => {
   } catch (e) {
     console.error('[extract-tasks] key lookup failed:', e);
   }
-  if (!apiKey) {
+  const geminiKey: string | null = Deno.env.get('GEMINI_API_KEY') || null;
+  if (!apiKey && !geminiKey) {
     return _err('AI reading is not switched on yet. The UniOrg admin needs to add the AI key on the server.', 503, 'ai_not_configured');
   }
 
@@ -152,8 +164,44 @@ serve(async (req: Request) => {
     return _err('Could not check the AI allowance just now. Please try again in a minute.', 503, 'unreachable');
   }
 
-  // ── Call Anthropic ────────────────────────────────────────────────────────
-  let text = '';
+  // ── Call the AI: Claude first, Gemini only as a stand-in ─────────────────
+  let r: AiResult | null = null;
+  if (apiKey) r = await _callClaude(apiKey, { system, messages, max_tokens });
+  if (geminiKey && (!r || r.code === 'no_credit')) {
+    if (r) console.log('[extract-tasks] Claude has no credit; using Gemini');
+    r = await _callGemini(geminiKey, { system, messages, max_tokens });
+  }
+  if (!r) return _err('AI reading is not switched on yet. The UniOrg admin needs to add the AI key on the server.', 503, 'ai_not_configured');
+
+  // Record usage before deciding the answer, so refused calls still count.
+  if (r.billed) {
+    await supabase.rpc('increment_api_usage', {
+      p_user_id: user_id, p_institution_id: instId, p_tokens: r.units,
+    }).then(() => {}, (err: unknown) => console.error('[extract-tasks] usage log failed:', err));
+  }
+  if (r.code) return _err(r.message ?? 'The AI service had a problem. Please try again.', r.status ?? 502, r.code);
+  const text = r.text ?? '';
+  console.log('[extract-tasks] answered by', r.provider);
+
+  return new Response(JSON.stringify({ text, provider: r.provider }), {
+    status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  });
+});
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+type AiResult = {
+  provider: 'claude' | 'gemini';
+  text?: string;
+  code?: string; status?: number; message?: string;
+  billed: boolean;   // a call reached the model and should be logged
+  units: number;     // cost units for api_usage_log
+};
+type AiReq = { system: string; messages: Array<{ role: string; content: unknown }>; max_tokens: number };
+
+async function _callClaude(apiKey: string, q: AiReq): Promise<AiResult> {
+  const fail = (code: string, status: number, message: string): AiResult =>
+    ({ provider: 'claude', code, status, message, billed: false, units: 0 });
   try {
     const resp = await fetch(ANTHROPIC_URL, {
       method: 'POST',
@@ -162,22 +210,22 @@ serve(async (req: Request) => {
         'x-api-key':         apiKey,
         'anthropic-version': ANTHROPIC_VER,
       },
-      body: JSON.stringify({ model: MODEL, max_tokens, system, messages, ..._thinkingOff(MODEL) }),
+      body: JSON.stringify({ model: MODEL, max_tokens: q.max_tokens, system: q.system, messages: q.messages, ..._thinkingOff(MODEL) }),
     });
 
     if (!resp.ok) {
       const e = await resp.json().catch(() => ({})) as { error?: { message?: string } };
       const msg = e?.error?.message ?? '';
       console.error('[extract-tasks] Anthropic', resp.status, msg);
-      if (resp.status === 401 || resp.status === 403) return _err('The AI key on the server was refused. The UniOrg admin needs to check it.', 502, 'key_invalid');
+      if (resp.status === 401 || resp.status === 403) return fail('key_invalid', 502, 'The AI key on the server was refused. The UniOrg admin needs to check it.');
       if (resp.status === 402 || /credit balance|billing|purchase credits/i.test(msg)) {
-        return _err('The AI account has no credit left. The UniOrg admin needs to add credit in the Claude Console.', 402, 'no_credit');
+        return fail('no_credit', 402, 'The AI account has no credit left. The UniOrg admin needs to add credit in the Claude Console.');
       }
-      if (resp.status === 429 || resp.status === 529) return _err('The AI service is busy. Please try again in a few minutes.', 429, 'busy');
+      if (resp.status === 429 || resp.status === 529) return fail('busy', 429, 'The AI service is busy. Please try again in a few minutes.');
       if (resp.status === 413 || (resp.status === 400 && /too (large|long)|prompt is too long|exceeds/i.test(msg))) {
-        return _err('This document is too large to read in one go. Try splitting it into smaller files.', 413, 'too_large');
+        return fail('too_large', 413, 'This document is too large to read in one go. Try splitting it into smaller files.');
       }
-      return _err('The AI service had a problem (' + resp.status + '). Please try again.', 502, 'unreachable');
+      return fail('unreachable', 502, 'The AI service had a problem (' + resp.status + '). Please try again.');
     }
 
     const data = await resp.json() as {
@@ -186,30 +234,82 @@ serve(async (req: Request) => {
       usage?: { input_tokens?: number; output_tokens?: number;
                 cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
     };
-
-    text = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
-
-    // Record usage before deciding the answer, so refused calls still count.
+    const text = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
     const u = data.usage ?? {};
     const inTok  = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-    const outTok = u.output_tokens ?? 0;
-    const units  = _costUnits(inTok, outTok);
-    await supabase.rpc('increment_api_usage', {
-      p_user_id: user_id, p_institution_id: instId, p_tokens: units,
-    }).then(() => {}, (err: unknown) => console.error('[extract-tasks] usage log failed:', err));
-
-    if (!text && data.stop_reason === 'refusal') return _err('The AI declined this request. Try rewording it.', 422, 'refused');
+    const units  = _costUnits(inTok, u.output_tokens ?? 0);
+    if (!text && data.stop_reason === 'refusal') {
+      return { provider: 'claude', code: 'refused', status: 422, message: 'The AI declined this request. Try rewording it.', billed: true, units };
+    }
+    return { provider: 'claude', text, billed: true, units };
   } catch (e) {
     console.error('[extract-tasks] Anthropic call error:', e);
-    return _err('Could not reach the AI service. Check your connection and try again.', 503, 'unreachable');
+    return fail('unreachable', 503, 'Could not reach the AI service. Check your connection and try again.');
   }
+}
 
-  return new Response(JSON.stringify({ text }), {
-    status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+/** Claude-style messages → Gemini contents. Text and base64 images/PDFs carry over. */
+function _toGemini(messages: AiReq['messages']): Array<{ role: string; parts: unknown[] }> {
+  return messages.map((m) => {
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }]
+                 : Array.isArray(m.content) ? m.content as Array<Record<string, any>> : [];
+    const parts: unknown[] = [];
+    for (const b of blocks) {
+      if (b?.type === 'text' && typeof b.text === 'string') parts.push({ text: b.text });
+      else if ((b?.type === 'image' || b?.type === 'document') && b.source?.type === 'base64' && b.source.data) {
+        parts.push({ inline_data: { mime_type: b.source.media_type || 'image/jpeg', data: b.source.data } });
+      }
+    }
+    if (!parts.length) parts.push({ text: '' });
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
   });
-});
+}
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+async function _callGemini(key: string, q: AiReq): Promise<AiResult> {
+  const fail = (code: string, status: number, message: string): AiResult =>
+    ({ provider: 'gemini', code, status, message, billed: false, units: 0 });
+  try {
+    const resp = await fetch(GEMINI_URL + encodeURIComponent(GEMINI_MODEL) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: q.system }] },
+        contents: _toGemini(q.messages),
+        // Room for the model's own reasoning on top of the answer.
+        generationConfig: { maxOutputTokens: Math.min(16384, Math.max(2048, q.max_tokens * 2)) },
+      }),
+    });
+
+    if (!resp.ok) {
+      const e = await resp.json().catch(() => ({})) as { error?: { message?: string; status?: string } };
+      const msg = e?.error?.message ?? '';
+      console.error('[extract-tasks] Gemini', resp.status, e?.error?.status ?? '', msg);
+      if (resp.status === 401 || resp.status === 403 || /api key not valid|API_KEY_INVALID|permission/i.test(msg)) {
+        return fail('key_invalid', 502, 'The Gemini key on the server was refused. The UniOrg admin needs to check it.');
+      }
+      if (resp.status === 429) return fail('busy', 429, 'The free AI service is busy or has reached its limit for now. Please try again in a few minutes.');
+      if (resp.status === 413 || (resp.status === 400 && /too (large|long)|exceeds|token count/i.test(msg))) {
+        return fail('too_large', 413, 'This document is too large to read in one go. Try splitting it into smaller files.');
+      }
+      if (resp.status === 404) return fail('unreachable', 502, 'The Gemini model set on the server was not found. The UniOrg admin needs to check it.');
+      return fail('unreachable', 502, 'The AI service had a problem (' + resp.status + '). Please try again.');
+    }
+
+    const data = await resp.json() as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
+      promptFeedback?: { blockReason?: string };
+    };
+    const cand = data.candidates?.[0];
+    const text = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+    if (!text && (data.promptFeedback?.blockReason || /SAFETY|BLOCK|PROHIBITED|RECITATION/i.test(cand?.finishReason ?? ''))) {
+      return { provider: 'gemini', code: 'refused', status: 422, message: 'The AI declined this request. Try rewording it.', billed: true, units: 0 };
+    }
+    return { provider: 'gemini', text, billed: true, units: 0 };
+  } catch (e) {
+    console.error('[extract-tasks] Gemini call error:', e);
+    return fail('unreachable', 503, 'Could not reach the AI service. Check your connection and try again.');
+  }
+}
 
 /** Ask for a plain answer with no reasoning step: cheaper and faster. */
 function _thinkingOff(model: string): Record<string, unknown> {
